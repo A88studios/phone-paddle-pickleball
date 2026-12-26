@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b2a4a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>AR Pickleball</title>
+<style>
+/*
+VOICE: a sunny outdoor court, playful but clean, like a real sports app.
+IDEA: the phone screen is the paddle face, held up to the court.
+PICTURE: full-screen 3D court seen from your baseline, ball, net, opponent.
+COLOUR and TYPE: court blue #2f7fc4, grass green, paddle teal, ball neon yellow; Outfit.
+LAYOUT: canvas fills the screen; score pill top, hint bottom, cards centred.
+*/
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&display=swap');
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0b2a4a;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;font-family:Outfit,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#fff;-webkit-tap-highlight-color:transparent}
+#app{position:fixed;top:0;left:0;width:100vw;height:100vh;overflow:hidden;transform-origin:0 0}
+canvas{display:block;position:absolute;inset:0;width:100%;height:100%}
+#hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:calc(env(safe-area-inset-top,0px) + 10px) 12px 0;pointer-events:none;opacity:0;transition:opacity .3s}
+#hud.on{opacity:1}
+.score{display:flex;gap:6px;background:rgba(6,20,36,.62);border-radius:14px;padding:6px 8px;backdrop-filter:blur(6px)}
+.sc{display:flex;flex-direction:column;align-items:center;min-width:56px;padding:2px 8px;border-radius:10px}
+.sc b{font-size:26px;line-height:1;font-weight:800}
+.sc small{font-size:13px;opacity:.8}
+.sc.srv{background:rgba(230,255,58,.18);box-shadow:inset 0 0 0 1.5px #e6ff3a}
+.hbtns{display:flex;gap:8px;align-items:center}
+.chip{font-size:13px;font-weight:600;padding:6px 10px;border-radius:999px;background:rgba(255,107,74,.85);color:#fff}
+.chip.on{background:rgba(20,184,166,.9);color:#04131f}
+.hb{pointer-events:auto;height:44px;padding:0 14px;border-radius:22px;border:0;background:rgba(6,20,36,.62);color:#fff;font:600 15px Outfit,system-ui;cursor:pointer}
+#pauseBtn{pointer-events:auto;width:44px;height:44px;border-radius:50%;border:0;background:rgba(6,20,36,.62);color:#fff;font:800 16px Outfit,system-ui;cursor:pointer}
+#msg{position:fixed;top:24%;left:12px;right:12px;text-align:center;font-size:clamp(22px,6vw,34px);font-weight:800;line-height:1.1;text-shadow:0 3px 12px rgba(0,0,0,.55);pointer-events:none;opacity:0;transition:opacity .25s;text-wrap:balance}
+#msg.on{opacity:1}
+#hint{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);text-align:center;font-size:14px;opacity:.85;pointer-events:none;text-shadow:0 1px 4px rgba(0,0,0,.7)}
+.overlay{position:fixed;inset:0;background:linear-gradient(180deg,rgba(8,32,60,.86),rgba(4,16,30,.95));display:flex;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top,0px) + 20px) 18px calc(env(safe-area-inset-bottom,0px) + 20px);overflow:auto;touch-action:pan-y}
+.overlay.hide{display:none}
+.card{max-width:460px;width:100%;margin:auto}
+h1{font-size:clamp(34px,9vw,48px);line-height:1.05;margin:0 0 6px;font-weight:800;text-wrap:balance}
+h1 span{color:#e6ff3a}
+.sub{margin:0 0 18px;opacity:.85;font-size:17px}
+ol{margin:0 0 18px;padding-left:20px;font-size:15px;line-height:1.5;opacity:.92}
+ol li{margin-bottom:6px}
+.opt{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:10px 0;flex-wrap:wrap}
+.opt>span{font-size:15px;opacity:.9}
+.seg{display:flex;background:rgba(255,255,255,.08);border-radius:12px;padding:3px}
+.seg button{border:0;background:none;color:#fff;font:600 15px Outfit,system-ui;padding:10px 12px;border-radius:9px;min-height:40px;cursor:pointer}
+.seg button.on{background:#14b8a6;color:#04131f}
+.primary{display:block;width:100%;margin:18px 0 10px;border:0;border-radius:14px;padding:16px;font:800 19px Outfit,system-ui;background:#e6ff3a;color:#0b2a4a;cursor:pointer;box-shadow:0 6px 20px rgba(230,255,58,.25)}
+.ghost{display:block;width:100%;border:1.5px solid rgba(255,255,255,.3);border-radius:14px;padding:13px;font:600 16px Outfit,system-ui;background:none;color:#fff;cursor:pointer;margin-top:8px}
+button:focus-visible{outline:3px solid #e6ff3a;outline-offset:2px}
+.note{font-size:13px;opacity:.7;line-height:1.45;margin:8px 0 0}
+.warn{font-size:13px;line-height:1.45;background:rgba(255,107,74,.15);border-radius:10px;padding:8px 10px;margin:0 0 6px}
+#panel h2{font-size:34px;margin:0 0 8px;line-height:1.05}
+#panel p{margin:0 0 10px;opacity:.85}
+#cam{position:fixed;left:0;top:0;object-fit:cover;background:#16202c;display:none}
+.ar #cam{display:block}
+#align{position:fixed;left:0;right:0;bottom:0;padding:14px 16px calc(env(safe-area-inset-bottom,0px) + 18px);background:rgba(6,20,36,.8);display:none}
+#align.on{display:block}
+#align h2{font-size:22px;margin:0 0 4px;line-height:1.15}
+#align p{font-size:16px;line-height:1.4;margin:0;opacity:.92}
+#align .primary{margin:12px 0 0}
+#tune{display:none;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+#tune button,#alignAlt button{min-height:46px;border:0;border-radius:12px;background:rgba(255,255,255,.14);color:#fff;font:600 15px Outfit,system-ui;cursor:pointer}
+#alignAlt{display:flex;gap:8px;margin-top:8px}#alignAlt button{flex:1}
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<div id="app">
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div class="score">
+    <div class="sc" id="scYou"><b id="sYou">0</b><small>You</small></div>
+    <div class="sc" id="scCpu"><b id="sCpu">0</b><small>CPU</small></div>
+  </div>
+  <div class="hbtns"><span id="mot" class="chip">Motion off</span><button id="centerBtn" class="hb" aria-label="Point at the middle of the net, then tap to re-center">Center</button><button id="pauseBtn" aria-label="Pause">II</button></div>
+</div>
+<div id="msg"></div>
+<div id="hint"></div>
+
+<div id="menu" class="overlay">
+  <div class="card">
+    <h1>AR <span>Pickleball</span></h1>
+    <p class="sub">Play a virtual opponent across a real net.</p>
+    <ol>
+      <li>Stand near the middle of your baseline, facing the net.</li>
+      <li>Line up the game by aiming at the bottom of each net post.</li>
+      <li>Hold the phone up like a paddle, with the back camera facing the net. The ring around the ball closes as it reaches you. Swing or punch when it turns yellow.</li>
+      <li>Point the phone where you want the shot to go. Tip it up for a lob, swing harder to hit deeper.</li>
+      <li>Stay near your starting spot. The game sends the ball to you.</li>
+    </ol>
+    <div class="opt"><span>Dominant hand</span><div class="seg" data-k="hand"><button data-v="left">Left</button><button data-v="right">Right</button></div></div>
+    <div class="opt"><span>Opponent</span><div class="seg" data-k="diff"><button data-v="easy">Easy</button><button data-v="normal">Normal</button><button data-v="hard">Hard</button></div></div>
+    <div class="opt"><span>Court lines</span><div class="seg" data-k="lines"><button data-v="off">Off</button><button data-v="faint">Faint</button><button data-v="full">Full</button></div></div>
+    <div class="opt"><span>Face aim</span><div class="seg" data-k="aim"><button data-v="std">Standard</button><button data-v="strong">Strong</button></div></div>
+    <div class="opt"><span>Swing sensitivity</span><div class="seg" data-k="sens"><button data-v="low">Low</button><button data-v="med">Medium</button><button data-v="high">High</button></div></div>
+    <button id="startBtn" class="primary">Start camera</button>
+    <p class="warn">Grip the phone firmly and use a wrist strap. Check for people around you, and stay on your side of the real net.</p>
+    <p class="note">Allow camera and motion when asked. The camera picture stays on your phone.</p>
+  </div>
+</div>
+
+<div id="panel" class="overlay hide">
+  <div class="card">
+    <h2 id="pTitle">Paused</h2>
+    <p id="pText"></p>
+    <button id="pMain" class="primary">Resume</button>
+    <button id="pAlign" class="ghost">Line up the net again</button>
+    <button id="pMotion" class="ghost">Turn on motion controls</button>
+    <button id="pQuit" class="ghost">Main menu</button>
+  </div>
+</div>
+
+<div id="align"><h2 id="aT"></h2><p id="aP"></p>
+  <div id="tune"><button data-t="l">◀ Left</button><button data-t="u">▲ Up</button><button data-t="b">Bigger +</button><button data-t="r">Right ▶</button><button data-t="d">▼ Down</button><button data-t="s">Smaller −</button></div>
+  <button id="aGo" class="primary"></button>
+  <div id="alignAlt"><button id="aRedo">Start over</button><button id="aSkip">No real net here</button></div></div>
+</div>
+<script>
+{
+'use strict';
+// ---------- constants (metres, seconds) ----------
+const G=9.81,R=0.037,HW=3.05,L=13.41,NET=6.705,KIT=2.13,NETH=0.86;
+const DIFF={
+  easy:{speed:2.2,react:0.55,err:0.2,T:[1.35,1.75],reach:0.85,fault:0.08},
+  normal:{speed:2.6,react:0.4,err:0.1,T:[1.1,1.5],reach:0.95,fault:0.05},
+  hard:{speed:3.0,react:0.32,err:0.05,T:[0.85,1.25],reach:1.05,fault:0.03}
+};
+// v = paddle-head speed (m/s) estimated from phone rotation; acc = linear acceleration (m/s²); rot = deg/s fallback
+const SENS={low:{v:3.2,acc:14,rot:380},med:{v:2.2,acc:9,rot:260},high:{v:1.4,acc:6,rot:170}}; // acc: a firm punch registers
+const set={hand:'right',diff:'easy',sens:'med',hold:'upright',aim:'std',aimby:'face',lines:'faint'};
+const AIM={std:3.2,strong:4.1}; // metres of sideways travel per unit of face angle (tan): std ~1.2 m per 20°, strong ~1.5 m
+// how far from upright you hold the phone when you're just watching (degrees back from vertical)
+const HOLD={upright:0,angled:45,low:65};
+try{Object.assign(set,JSON.parse(localStorage.getItem('pp_ar_set')||'{}'))}catch(e){}
+const clamp=(v,a,b)=>v<a?a:v>b?b:v, lerp=(a,b,t)=>a+(b-a)*t;
+const hand=()=>set.hand==='right'?1:-1;
+const $=id=>document.getElementById(id);
+
+// ---------- canvas & camera ----------
+const cv=$('c'),ctx=cv.getContext('2d');
+let W=0,H=0,F=1,CX=0,CY=0;
+// Phones only: if the browser auto-rotates to landscape, rotate the game back so it stays portrait.
+function screenAngle(){let a=typeof window.orientation==='number'?window.orientation:(window.screen&&screen.orientation&&screen.orientation.angle)||0;if(a===270)a=-90;return a;}
+function resize(){const d=Math.min(window.devicePixelRatio||1,2),app=$('app'),vw=innerWidth,vh=innerHeight;
+  const a=screenAngle(),flip=matchMedia('(pointer:coarse)').matches&&vw>vh&&(a===90||a===-90);
+  if(flip){app.style.width=vh+'px';app.style.height=vw+'px';app.style.transform=a===90?`translate(0,${vh}px) rotate(-90deg)`:`translate(${vw}px,0) rotate(90deg)`;}
+  else{app.style.width=vw+'px';app.style.height=vh+'px';app.style.transform='';}
+  W=flip?vh:vw;H=flip?vw:vh;cv.width=Math.round(W*d);cv.height=Math.round(H*d);ctx.setTransform(d,0,0,d,0,0);F=Math.min(2.4*W,1.45*H);CX=W/2;CY=H*0.33;arLens();}
+// ---------- AR: the phone's camera is the game camera ----------
+// Position is fixed at the spot found when lining up; direction follows the phone's motion sensors.
+const POSTS=6.71; // real net posts are 22 ft apart
+const AR={on:false,x:0,z:-0.4,h:1.4,fov:66,basis:null,hist:[],step:0,left:null,stream:null};
+try{const f=+localStorage.getItem('pp_ar_fov');if(f>=45&&f<=90)AR.fov=f;}catch(e){}
+function arLens(){const v=$('cam');v.style.width=innerWidth+'px';v.style.height=innerHeight+'px';if(!AR.on)return;
+  const a=v.videoWidth||1080,b=v.videoHeight||1920,k=Math.max(innerWidth/a,innerHeight/b);
+  F=k*Math.max(a,b)/2/Math.tan(AR.fov*Math.PI/360);CX=W/2;CY=H/2;}
+// phone axes as they were ms ago (camera frames arrive late; a tap also jogs the phone)
+function pastRaw(ms){const t=performance.now()-ms,h=AR.hist;for(let i=h.length-1;i>=0;i--)if(h[i].t<=t)return h[i].m;return h.length?h[0].m:null;}
+function arCamera(){arLens();const m=pastRaw(45);
+  AR.basis=m?{X:e2g(m.X,ori.H),Y:e2g(m.Y,ori.H),Z:e2g(m.Z,ori.H)}:{X:[1,0,0],Y:[0,Math.cos(.14),Math.sin(.14)],Z:[0,Math.sin(.14),-Math.cos(.14)]};
+  cam.x=AR.x;cam.y=AR.h;cam.z=AR.z;}
+const dot3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+// Two sightings of the post bases + their known spacing give where you stand, phone height and court direction.
+function solveNet(a,b){
+  if(a[2]>-0.03||b[2]>-0.03)return{err:'Aim lower, at the ground where the post stands.'};
+  let P=[a[0]/-a[2],a[1]/-a[2]],Q=[b[0]/-b[2],b[1]/-b[2]];
+  if(P[0]*Q[1]-P[1]*Q[0]>0)[P,Q]=[Q,P]; // sighted right post first
+  const dx=Q[0]-P[0],dy=Q[1]-P[1],l=Math.hypot(dx,dy);if(l<0.5)return{err:'Those two spots are too close together.'};
+  const h=POSTS/l,u=[dx/l,dy/l],n=[-u[1],u[0]],M=[h*(P[0]+Q[0])/2,h*(P[1]+Q[1])/2];
+  const x=-(M[0]*u[0]+M[1]*u[1]),dist=M[0]*n[0]+M[1]*n[1];
+  if(h<0.7||h>2.4||dist<2||dist>12||Math.abs(x)>4)return{err:'That didn\u2019t match a pickleball net. Stand near the middle of the baseline and aim at the bottom of each post.'};
+  return{x,z:NET-dist,h,H:Math.atan2(n[0],n[1])};
+}
+addEventListener('resize',resize);addEventListener('orientationchange',()=>setTimeout(resize,150));
+const cam={x:0,y:2.1,z:-1.8,p:0.22,yaw:0};let cp=Math.cos(cam.p),sp=Math.sin(cam.p),cyw=1,syw=0;
+// where you're looking: follows the phone while you hold it up; holds still while you swing
+const view={tYaw:0,tPitch:0.22,manual:false,needRecenter:false,resetUntil:0};
+// kind 'point': take your current facing AND holding angle as straight ahead; kind 'swing': facing only, once you're back at your watching angle
+function resetView(ms,kind){return; /* AR: the court never moves */if(ori.live){view.needRecenter=true;view.resetUntil=performance.now()+ms;if(kind==='point'||view.kind!=='point')view.kind=kind;}}
+function setCamAngles(){cp=Math.cos(cam.p);sp=Math.sin(cam.p);cyw=Math.cos(cam.yaw);syw=Math.sin(cam.yaw);}
+function toCamDir(v){if(AR.on&&AR.basis){const B=AR.basis;return[dot3(v,B.X),dot3(v,B.Y),-dot3(v,B.Z)];}const x1=v[0]*cyw-v[2]*syw,z1=v[0]*syw+v[2]*cyw;return[x1,v[1]*cp+z1*sp,z1*cp-v[1]*sp];}
+function toCam(x,y,z){if(AR.on&&AR.basis)return toCamDir([x-cam.x,y-cam.y,z-cam.z]);const dx=x-cam.x,dy=y-cam.y,dz0=z-cam.z,x1=dx*cyw-dz0*syw,dz=dx*syw+dz0*cyw;return[x1,dy*cp+dz*sp,dz*cp-dy*sp];}
+function c2s(c){return[CX+F*c[0]/c[2],CY-F*c[1]/c[2]];}
+function proj(x,y,z){const c=toCam(x,y,z);if(c[2]<0.05)return null;return{x:CX+F*c[0]/c[2],y:CY-F*c[1]/c[2],s:F/c[2]};}
+function poly(pts,fill){
+  const cs=pts.map(p=>toCam(p[0],p[1],p[2])),N=0.05,out=[];
+  for(let i=0;i<cs.length;i++){const a=cs[i],b=cs[(i+1)%cs.length],ai=a[2]>=N,bi=b[2]>=N;if(ai)out.push(a);if(ai!==bi){const t=(N-a[2])/(b[2]-a[2]);out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,N]);}}
+  if(out.length<3)return;ctx.beginPath();out.forEach((c,i)=>{const s=c2s(c);i?ctx.lineTo(s[0],s[1]):ctx.moveTo(s[0],s[1]);});ctx.closePath();ctx.fillStyle=fill;ctx.fill();
+}
+function gLine(x1,z1,x2,z2,w,col){const dx=x2-x1,dz=z2-z1,l=Math.hypot(dx,dz),nx=-dz/l*w/2,nz=dx/l*w/2;poly([[x1+nx,.003,z1+nz],[x2+nx,.003,z2+nz],[x2-nx,.003,z2-nz],[x1-nx,.003,z1-nz]],col);}
+function seg3(a,b){const p=proj(...a),q=proj(...b);if(!p||!q)return;ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();}
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+
+// ---------- audio ----------
+let AC=null,NB=null;
+function initAudio(){if(AC)return;try{AC=new(window.AudioContext||window.webkitAudioContext)();NB=AC.createBuffer(1,AC.sampleRate*0.3,AC.sampleRate);const d=NB.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;}catch(e){AC=null}}
+function tone(f,dur,type,vol,slide,delay){if(!AC)return;const t=AC.currentTime+(delay||0),o=AC.createOscillator(),g=AC.createGain();o.type=type||'sine';o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(40,f*slide),t+dur);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.001,t+dur);o.connect(g).connect(AC.destination);o.start(t);o.stop(t+dur+0.02);}
+function noise(dur,vol,freq){if(!AC)return;const t=AC.currentTime,s=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();s.buffer=NB;f.type='bandpass';f.frequency.value=freq;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.001,t+dur);s.connect(f).connect(g).connect(AC.destination);s.start(t);s.stop(t+dur);}
+function sfx(k,v){v=v==null?1:v;
+  if(k==='pop'){tone(1150,0.08,'triangle',0.55*v,0.45);noise(0.04,0.5*v,2500);}
+  else if(k==='bounce')tone(380,0.06,'sine',0.3*v,0.6);
+  else if(k==='net')tone(150,0.18,'sine',0.45,0.7);
+  else if(k==='whoosh')noise(0.2,0.12,900);
+  else if(k==='win'){tone(660,0.12,'triangle',0.3);tone(990,0.18,'triangle',0.3,0,0.12);}
+  else if(k==='lose'){tone(330,0.16,'triangle',0.25);tone(247,0.22,'triangle',0.25,0,0.14);}
+}
+
+// ---------- state ----------
+const S={mode:'menu',you:0,cpu:0,server:'player',lastHitter:null,bounces:0,hits:0,isServe:false,serveBox:1,t:0,lastHitT:0,serveAt:0,warned:false,prev:'rally'};
+const ball={x:0,y:1,z:8,vx:0,vy:0,vz:0,netHit:false,drag:0};
+const player={x:0,z:-0.4,hx:0,hz:-0.4,pred:null};
+const cpu={x:0,z:14,hx:0,hz:14,pred:null,missed:false,swing:0,walk:0};
+// your average timing per stroke, so your natural forehand and backhand each go down the middle
+const rhythm={fh:{bias:0,face:0,n:0},bh:{bias:0,face:0,n:0}};
+// +1 forehand (paddle on your dominant side), -1 backhand (paddle across to the other side)
+function strokeSide(){const off=ball.x-player.x;return off*hand()<-0.05?-1:1;}
+const swing={t:-9999,s:0,used:true};
+let lowered=0.5,lowSm=0.5,mouseYaw=0,sensorsLive=false,flash=0,mouse={y:0,v:0,vx:0,lt:0,ly:0,lx:0};
+let wake=null;
+
+// ---------- vectors & phone orientation ----------
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const len=v=>Math.hypot(v[0],v[1],v[2]);
+const nrm=v=>{const l=len(v)||1;return[v[0]/l,v[1]/l,v[2]/l];};
+function rot(v,k,a){const c=Math.cos(a),s=Math.sin(a),d=v[0]*k[0]+v[1]*k[1]+v[2]*k[2],cr=cross(k,v);return[v[0]*c+cr[0]*s+k[0]*d*(1-c),v[1]*c+cr[1]*s+k[1]*d*(1-c),v[2]*c+cr[2]*s+k[2]*d*(1-c)];}
+// Device axes (X right, Y top of phone, Z out of screen) in earth frame (east, north, up), per the W3C spec
+function devMatrix(a,b,g){const d=Math.PI/180;a*=d;b*=d;g*=d;
+  const cA=Math.cos(a),sA=Math.sin(a),cB=Math.cos(b),sB=Math.sin(b),cG=Math.cos(g),sG=Math.sin(g);
+  return{X:[cA*cG-sA*sB*sG,cG*sA+cA*sB*sG,-cB*sG],Y:[-cB*sA,cA*cB,sB],Z:[cG*sA*sB+cA*sG,sA*sG-cA*cG*sB,cB*cG]};}
+// earth -> game (x right, y up, z toward the net), using the heading you faced when centred
+function e2g(v,H){const c=Math.cos(H),s=Math.sin(H);return[v[0]*c-v[1]*s,v[2],v[0]*s+v[1]*c];}
+function headingOf(m){let f=[-m.Z[0],-m.Z[1]];if(Math.hypot(f[0],f[1])<0.5)f=[m.Y[0],m.Y[1]];return Math.atan2(f[0],f[1]);}
+const ori={raw:null,H:null,G:null,t:0,live:false,motion:false,tilt:null};
+// re-capture forward without ever flipping it around (the phone may be facing either way)
+function safeHeading(m){let h=headingOf(m);if(ori.H!=null){let d=Math.atan2(Math.sin(h-ori.H),Math.cos(h-ori.H));if(Math.abs(d)>Math.PI/2)h+=Math.PI;}return h;}
+// fix sideways drift: you point at the middle of the net, we turn the court to match
+function recenter(){const m=pastRaw(150);if(!m)return;ori.H=Math.atan2(-m.Z[0],-m.Z[1])-Math.atan2(-AR.x,NET-AR.z);ori.G=null;}
+// Paddle pose used when there are no sensors (computer / tap mode)
+function synthG(t,yaw,sw){
+  let X=[1,0,0],Y=[0,1,0],Z=[0,0,-1];const ax=[1,0,0],p=t*1.35;
+  X=rot(X,ax,p);Y=rot(Y,ax,p);Z=rot(Z,ax,p);
+  const a2=-hand()*t*1.3;X=rot(X,Y,a2);Z=rot(Z,Y,a2);
+  const up=[0,1,0],a3=yaw-hand()*sw*1.1;X=rot(X,up,a3);Y=rot(Y,up,a3);Z=rot(Z,up,a3);
+  return{X,Y,Z};
+}
+const PS=1.35; // paddle drawn a little larger than life so it reads on a phone screen
+const pad={G:null,hand:[0,1.3,0],head:[0,1.55,0],t:0};
+function updatePad(now){
+  let G;
+  if(ori.live&&ori.G)G=ori.G;
+  else{const st=(now-swing.t)/260,sw=st>=0&&st<1?Math.sin(st*Math.PI):0;G=synthG(lowSm,mouseYaw,sw);}
+  pad.G=G;const t=1-clamp(G.Y[1],0,1);pad.t=t;
+  pad.hand=[player.x+hand()*lerp(0.12,0.3,t)+G.Y[0]*0.12,lerp(1.32,0.8,t),player.z+lerp(0.02,0.12,t)];
+  const r=0.235*PS;pad.head=[pad.hand[0]+G.Y[0]*r,pad.hand[1]+G.Y[1]*r,pad.hand[2]+G.Y[2]*r];
+}
+
+const PLAYER_SPEED=6.5*2/3*0.8; // m/s: two thirds of the original, then 80% of that (≈3.5)
+const CPU_SPEED=0.75*0.8; // opponent runs at 60% of its difficulty's base speed
+let keyMove=0;const keysDown={};
+// left/right movement from tilting the top of the phone (dead zone 8°, full speed at 30°), or arrow keys
+function moveInput(){
+  if(keyMove)return keyMove;
+  if(!(ori.live&&ori.G))return 0;
+  const deg=Math.asin(clamp(ori.G.Y[0],-1,1))*180/Math.PI,a=Math.abs(deg);
+  return a<6?0:Math.sign(deg)*clamp((a-6)/14,0,1); // full speed from about 20°
+}
+const REACH=0.75; // metres sideways from the paddle head
+const reachX=()=>AR.on?Math.max(0,Math.abs(ball.x-player.x)-0.6):ori.live?Math.abs(ball.x-pad.head[0]):Math.abs(ball.x-player.x)-0.25;
+const sideOf=z=>z<NET?'player':'cpu';
+const other=s=>s==='player'?'cpu':'player';
+
+// ---------- physics ----------
+function stepBall(dt){
+  const pz=ball.z;
+  if(ball.drag){const sp=Math.hypot(ball.vx,ball.vy,ball.vz),k=ball.drag*sp*dt;ball.vx-=ball.vx*k;ball.vy-=ball.vy*k;ball.vz-=ball.vz*k;} // air drag (holes!)
+  ball.vy-=G*dt;ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;ball.z+=ball.vz*dt;
+  if(!ball.netHit&&(pz-NET)*(ball.z-NET)<=0&&pz!==ball.z&&Math.abs(ball.x)<HW+0.3&&ball.y<NETH+0.03&&ball.y>0){
+    ball.netHit=true;ball.z=NET-Math.sign(ball.vz)*0.06;ball.vz*=-0.15;ball.vx*=0.3;ball.vy=Math.min(ball.vy,0)*0.3;sfx('net');
+  }
+  if(ball.y<R&&ball.vy<0){const iv=-ball.vy;ball.y=R;
+    if(iv>0.6){ball.vy=iv*0.7;ball.vx*=0.82;ball.vz*=0.82;onBounce(iv);}
+    else{ball.vy=0;ball.vx*=0.97;ball.vz*=0.97;}
+  }
+}
+function predict(side){
+  let x=ball.x,y=ball.y,z=ball.z,vx=ball.vx,vy=ball.vy,vz=ball.vz,t=0;const dt=1/120,dr=ball.drag;
+  let here=S.bounces>=1&&sideOf(ball.z)===side;
+  for(let i=0;i<600;i++){if(dr){const k=dr*Math.hypot(vx,vy,vz)*dt;vx-=vx*k;vy-=vy*k;vz-=vz*k;}vy-=G*dt;x+=vx*dt;y+=vy*dt;z+=vz*dt;t+=dt;
+    if(y<R&&vy<0){y=R;vy*=-0.7;vx*=0.82;vz*=0.82;if(sideOf(z)===side){if(here)return{x,y,z,t};here=true;}}
+    if(here&&vy<0&&y<0.9)return{x,y,z,t};}
+  return{x,y,z,t};
+}
+function launch(tx,tz,T,clear){
+  const x0=ball.x,y0=ball.y,z0=ball.z;
+  for(let k=0;k<40;k++){
+    const vx=(tx-x0)/T,vz=(tz-z0)/T,vy=(R-y0+0.5*G*T*T)/T;let ok=true;
+    if(clear!=null&&(NET-z0)*(tz-NET)>0){const tn=(NET-z0)/vz,yn=y0+vy*tn-0.5*G*tn*tn;if(yn<NETH+clear)ok=false;}
+    if(ok||k===39){ball.vx=vx;ball.vy=vy;ball.vz=vz;break;}T+=0.04;
+  }
+  ball.netHit=false;ball.drag=0;
+}
+
+// ---------- rules ----------
+function onBounce(iv){
+  sfx('bounce',clamp(iv/6,0.2,1)*clamp(6/Math.max(1,ball.z-cam.z),0.25,1));
+  if(S.mode!=='rally')return;
+  const side=sideOf(ball.z),hitter=S.lastHitter,recv=other(hitter);
+  if(side===hitter)return endPoint(recv,ball.netHit?(hitter==='player'?'Into the net':'CPU hit the net'):'Fault');
+  S.bounces++;
+  if(S.bounces===1){
+    const inX=Math.abs(ball.x)<=HW+0.04,inZ=side==='player'?ball.z>=-0.04:ball.z<=L+0.04;
+    if(!inX||!inZ)return endPoint(recv,hitter==='player'?'Your shot was out':'CPU hit it out');
+    if(S.isServe){const kOK=side==='player'?ball.z<NET-KIT:ball.z>NET+KIT,bOK=true;
+      if(!kOK||!bOK)return endPoint(recv,hitter==='player'?'Service fault':'CPU service fault');}
+    if(side==='player')player.pred=predict('player');else cpu.pred=predict('cpu');
+  }else endPoint(hitter,hitter==='player'?'Winner!':'It got past you');
+}
+function endPoint(winner,reason){
+  if(S.mode!=='rally')return;
+  S.mode='point';S.t=0;if(winner==='player')S.you++;else S.cpu++;S.server=winner;resetView(900,'point');
+  showMsg((winner==='player'?'Point! ':'CPU point. ')+reason,1700);sfx(winner==='player'?'win':'lose');hud();
+}
+function nextPoint(){
+  if((S.you>=11||S.cpu>=11)&&Math.abs(S.you-S.cpu)>=2)return gameOver();
+  S.hits=0;S.bounces=0;S.lastHitter=null;S.isServe=false;S.t=0;S.warned=false;ball.netHit=false;
+  player.pred=cpu.pred=null;cpu.missed=false;resetView(600,'point');
+  if(S.server==='player'){const sx=S.you%2===0?1.5:-1.5;player.hx=sx;player.hz=-0.4;cpu.hx=-sx;cpu.hz=14;S.mode='serve_player';showMsg('Your serve. Swing!',1400);}
+  else{const cx=S.cpu%2===0?-1.5:1.5;cpu.hx=cx;cpu.hz=14;player.hx=-cx;player.hz=-0.4;S.mode='serve_cpu';S.serveAt=1.7;showMsg('CPU serving…',1100);}
+  hud();
+}
+function gameOver(){
+  S.mode='over';const won=S.you>S.cpu;
+  openPanel(won?'You win!':'CPU wins',`Final score ${S.you}–${S.cpu}.`+(won?' Try a harder opponent?':' Shake it off and go again.'),'Play again');
+}
+
+// ---------- hitting ----------
+function swingActive(now){return !swing.used&&now-swing.t<420;} // an early swing waits briefly for the ball
+// dir = direction the paddle is moving (game frame), when known
+// early/late at this instant: + = before the ball reaches your contact point, - = after.
+// The late window is short (the ball is dropping), so lateness counts ~3x as much as earliness.
+function timingNow(){const dz=ball.z-(player.z+0.35),vz=-ball.vz,tTo=vz>0.5?dz/vz:0;
+  return tTo>=0?clamp(tTo/0.25,0,2):clamp(tTo/0.09,-2,0);}
+function triggerSwing(s,dir,vec){
+  const now=performance.now();
+  if(now-swing.t<230){if(!swing.used&&s>swing.s){swing.s=s;if(dir)swing.dir=nrm(dir);if(vec)swing.vec=vec;swing.timing=timingNow();}return;} // timing = fastest point of the swing
+  swing.t=now;swing.s=s;swing.dir=dir?nrm(dir):null;swing.vec=vec||null;swing.used=false;swing.peakSp=0;swing.peakAcc=0;swing.peakDone=!ori.live;sfx('whoosh');
+  swing.timing=timingNow();
+  // after a swing the view snaps back to the court and follows the ball until you return to your watching angle
+  if(playing())resetView(700,'swing');
+}
+// Paddle face pointing toward the net: loft (+ = tilted back / open), side (+ = angled to the right)
+function faceInfo(){
+  if(!(ori.live&&pad.G))return null;let n=(ori.Zraw||pad.G.Z).slice();if(n[2]<0)n=n.map(v=>-v);
+  return{loft:n[1]+0.4,side:n[2]>0.35?clamp(n[0]/n[2],-1.2,1.2):0};
+}
+// Left/right placement: timing (early = pull across), face angle, swing direction
+function aimX(timing,side,face){side=side||1;
+  let u=0;const d=swing.dir;
+  if(d&&!ori.live){let hx=d[0],hz=d[2];if(hz<0){hx=-hx;hz=-hz;}if(Math.hypot(hx,hz)>0.2)u=clamp(Math.atan2(hx,hz)/0.9,-1,1);} // mouse only
+  if(face==null){const f=faceInfo();face=f?f.side:0;}
+  // face direction is the main aim (~1.2 m per 20 degrees); timing adds a smaller push. No cap: overdo either and it goes out.
+  const tw=ori.live&&set.aimby==='face'?0:1.2; // Face only: timing doesn't steer the ball
+  return face*(AIM[set.aim]||3.2)-timing*tw*hand()*side+u*0.7+ball.x*0.35+(Math.random()-.5)*0.6;
+}
+// Shot height (apex, metres): normal hold = low drive, tilted back = floater, way back = lob
+function apexFor(s){
+  const f=faceInfo();const loft=f?f.loft:0.3-s*0.45; // no sensors: softer swing = higher
+  let h=loft<0?lerp(1.35,0.8,clamp(-loft/0.2,0,1)) // face closed down: too low, into the net
+    :loft<0.5?lerp(1.35,2.4,clamp(loft/0.5,0,1)):lerp(2.4,5.2,clamp((loft-0.5)/0.35,0,1));
+  if(s<0.3)h+=0.35;
+  return h+(Math.random()-.5)*0.25;
+}
+function flightTime(y0,h){h=Math.max(h,y0+0.15);return Math.sqrt(2*G*(h-y0))/G+Math.sqrt(2*(h-R)/G);}
+let hintT=0;
+function shotHint(h,tx,tm,side){const k=h<2?'Drive':h<3.2?'Floater':'Lob',when=tm>0.33?'Early':tm<-0.33?'Late':'On time';
+  S.lastShot=(side<0?'Backhand':'Forehand')+' · '+(ori.live&&set.aimby==='face'?'':when+' · ')+k+' · '+(tx<-1.2?'left':tx>1.2?'right':'middle');$('hint').textContent=S.lastShot;clearTimeout(hintT);hintT=setTimeout(setHint,1400);}
+function hitFx(){sfx('pop');flash=1;try{navigator.vibrate&&navigator.vibrate(35)}catch(e){}}
+function playerServe(){
+  const s=swing.s;swing.used=true;
+  const box=player.x>0?-1:1,tz=9.3+s*4.2;
+  const h=apexFor(s)+0.3;
+  launch(box*0.7+(aimX(0)-ball.x*0.35)*0.6,tz,flightTime(ball.y,h),0.12);
+  S.mode='rally';S.lastHitter='player';S.hits=1;S.bounces=0;S.isServe=true;S.serveBox=box;S.lastHitT=S.t;
+  cpu.pred=predict('cpu');cpu.missed=false;hitFx();
+}
+function tryPlayerHit(){
+  if(S.lastHitter!=='cpu'||ball.z>NET)return;
+  if(!swing.peakDone&&performance.now()-swing.t<160)return; // wait for the swing to peak
+  const dz=ball.z-(player.z+0.35),dx=ball.x-player.x;
+  if(dz<-1.1||dz>0.95||ball.y>2.2||reachX()>REACH)return;
+  if(S.hits<3&&S.bounces===0){if(!S.warned){showMsg('Let it bounce first!',900);S.warned=true;}return;}
+  // with motion controls the paddle itself has to be near the ball
+  if(!AR.on&&ori.live&&Math.hypot(ball.x-pad.head[0],ball.y-pad.head[1],ball.z-pad.head[2])>1.4)return;
+  const s=swing.s;swing.used=true;
+  const side=strokeSide(),rh=side>0?rhythm.fh:rhythm.bh;
+  const raw=swing.timing||0,timing=ori.live?clamp(raw-rh.bias,-2,2):raw;
+  const fi=faceInfo(),faceRaw=fi?fi.side:0,face=ori.live?faceRaw-rh.face:faceRaw; // face angle relative to your usual
+  if(!AR.on&&ori.live&&rh.n<5){rh.n++;const k=1/rh.n;rh.bias=clamp(rh.bias*(1-k)+raw*k,-0.35,0.35);rh.face=clamp(rh.face*(1-k)+faceRaw*k,-0.5,0.5);} // calibrate on your first 5 swings per side, then lock
+  const h=apexFor(s),tz=NET+1.6+s*5.0+(Math.random()-.5)*0.4,tx=aimX(timing,side,face);
+  const f=faceInfo(),closed=f&&f.loft<-0.12;
+  launch(tx,tz,flightTime(ball.y,h),s<0.12||closed?null:0.1);
+  shotHint(h,tx,timing,side);
+  S.lastHitter='player';S.bounces=0;S.hits++;S.isServe=false;S.lastHitT=S.t;
+  cpu.pred=predict('cpu');cpu.missed=false;hitFx();
+}
+// where a ball must land at depth tz to arrive within your reach
+function toYou(tz,spread){const cx=player.x+(Math.random()*2-1)*spread,cz=player.z+0.35;return clamp(ball.x+(cx-ball.x)*(tz-ball.z)/(cz-ball.z),-2.8,2.8);}
+function cpuShot(isServe){
+  const D=DIFF[set.diff];
+  if(isServe){
+    const box=-Math.sign(cpu.x);let tx=box*(0.6+Math.random()*2.0),tz=0.6+Math.random()*3.2;
+    if(Math.random()<D.fault)tz=Math.random()<.5?5.2:-0.7;
+    else{tz=clamp(player.z+2+Math.random()*1.4,1,3.9);tx=toYou(tz,0.45);}
+    launch(tx,tz,1.35+Math.random()*0.3,0.2);S.isServe=true;S.serveBox=box;S.hits=1;
+  }else{
+    const pace=Math.hypot(ball.vx,ball.vz);const err=D.err+Math.max(0,pace-7)*0.03;
+    let tx=clamp(-player.x*0.6+(Math.random()*2-1)*2.0,-2.7,2.7),tz=0.8+Math.random()*4.0,T=D.T[0]+Math.random()*(D.T[1]-D.T[0]),clear=0.25;
+    tz=clamp(player.z+1.8+Math.random()*1.8,0.6,4.6);tx=toYou(tz,0.8);
+    if(Math.random()<err){const k=Math.random();if(k<0.4){T=0.55;tz=4;clear=null;}else if(k<0.7)tz=-0.6-Math.random()*1.2;else tx=Math.sign(tx||1)*(3.4+Math.random());}
+    launch(tx,tz,T,clear);S.isServe=false;S.hits++;
+  }
+  S.mode='rally';S.lastHitter='cpu';S.bounces=0;S.lastHitT=S.t;player.pred=predict('player');cpu.swing=1;
+  sfx('pop',0.45);
+}
+
+// ---------- per-frame update ----------
+function moveTo(o,tx,tz,sp,dt){const dx=tx-o.x,dz=tz-o.z,d=Math.hypot(dx,dz),m=Math.min(d,sp*dt);if(d>1e-4){o.x+=dx/d*m;o.z+=dz/d*m;}return m;}
+function update(dt,now){
+  S.t+=dt;
+  if(S.mode==='serve_player'){ball.x=player.x+hand()*0.22;ball.z=player.z+0.6;ball.y=0.8+Math.sin(S.t*3)*0.05;ball.vx=ball.vy=ball.vz=0;if(swingActive(now))playerServe();}
+  else if(S.mode==='serve_cpu'){ball.x=cpu.x-0.35;ball.y=0.75;ball.z=cpu.z-0.5;ball.vx=ball.vy=ball.vz=0;if(S.t>S.serveAt)cpuShot(true);}
+  else{for(let i=0;i<4;i++)stepBall(dt/4);}
+  if(S.mode==='rally'){
+    if(swingActive(now))tryPlayerHit();
+    if(Math.abs(ball.x)>10||ball.z<-7||ball.z>23||S.t-S.lastHitT>7){if(S.bounces===0)endPoint(other(S.lastHitter),'Out');else endPoint(S.lastHitter,'Winner!');}
+  }else if(S.mode==='point'&&S.t>1.9)nextPoint();
+  // player footwork: automatic chase when the ball is coming to you;
+  // after your shot crosses the net you reposition yourself by tilting the phone (or arrow keys)
+  let tx=player.hx,tz=player.hz,manual=false;
+  if(S.mode==='rally'){
+    if(S.lastHitter==='cpu'&&player.pred){const offX=clamp(pad.head[0]-player.x,-0.7,0.7);tx=player.pred.x-offX;tz=clamp(player.pred.z-0.35,-3.5,4.3);}
+    else if(ori.live||keyMove){manual=true;tx=player.x;tz=-0.4;
+      if(ball.z>NET){const r=moveInput();if(r)player.x=clamp(player.x+r*PLAYER_SPEED*dt,-5,5);tx=player.x;}}
+    else{tx=player.x*0.6;tz=-0.4;}
+  }
+  player.x=AR.x;player.z=AR.z;manual=false;
+  const showTilt=manual&&ball.z>NET;if(showTilt!==S.tiltHint){S.tiltHint=showTilt;$('hint').textContent=showTilt?((S.lastShot?S.lastShot+'  ·  ':'')+(ori.live?'Tilt left/right to move':'Arrow keys to move')):'';if(!showTilt)setHint();}
+  // cpu
+  const D=DIFF[set.diff];let cx=cpu.hx,cz=cpu.hz;
+  if(S.mode==='rally'){if(S.lastHitter==='player'&&cpu.pred&&!cpu.missed){if(S.t-S.lastHitT<D.react){cx=cpu.x;cz=cpu.z;}else{cx=cpu.pred.x;cz=clamp(cpu.pred.z+0.3,12,17);}}else{cx=0;cz=14;}}
+  cpu.walk+=moveTo(cpu,clamp(cx,-5,5),cz,S.mode==='rally'?D.speed*CPU_SPEED:6,dt)*9;
+  if(S.mode==='rally'&&S.lastHitter==='player'&&S.bounces===1&&ball.z>NET&&!ball.netHit&&!cpu.missed){
+    if((ball.vy<0&&ball.y<0.95)||ball.z>cpu.z-0.2){if(Math.hypot(ball.x-cpu.x,(ball.z-cpu.z)*0.5)<D.reach)cpuShot(false);else cpu.missed=true;}
+  }
+  cpu.swing=Math.max(0,cpu.swing-dt*3.5);flash=Math.max(0,flash-dt*4);
+  if(AR.on)return;
+  const k=1-Math.exp(-dt*6);cam.x=lerp(cam.x,player.x+hand()*0.15,k);cam.z=lerp(cam.z,player.z-1.4,k);
+  // Camera: during a rally keep the ball near the centre of the screen (incoming and outgoing);
+  // between points look across the court at your opponent.
+  let ty,tp,kv;
+  if(S.mode==='rally'){
+    const dx=ball.x-cam.x,dz=Math.max(0.8,ball.z-cam.z),hd=Math.hypot(dx,dz);
+    ty=clamp(Math.atan2(dx,dz),-1.0,1.0);
+    tp=clamp(0.22+(Math.atan2(cam.y-ball.y,hd)-0.22)*0.85,-0.1,0.75);
+    kv=1-Math.exp(-dt*5);
+  }else{ty=clamp(Math.atan2(cpu.x*0.5-cam.x,14-cam.z),-0.4,0.4);tp=0.22;kv=1-Math.exp(-dt*4);}
+  cam.yaw=lerp(cam.yaw,ty,kv);cam.p=lerp(cam.p,tp,kv);setCamAngles();
+}
+
+// ---------- drawing ----------
+function drawScene(){
+  if(AR.on){ctx.clearRect(0,0,W,H);const a=AR.step?1:{off:0,faint:.35,full:1}[set.lines];if(!a)return;
+    ctx.globalAlpha=a;if(set.lines==='full'&&!AR.step)poly([[-HW,.002,0],[HW,.002,0],[HW,.002,L],[-HW,.002,L]],'rgba(47,127,196,.45)');
+    if(AR.step!==1&&AR.step!==2){const w=AR.step?'#e6ff3a':'#f4f8fc',lw=0.05;
+      gLine(-HW,0,HW,0,lw,w);gLine(-HW,L,HW,L,lw,w);gLine(-HW,0,-HW,L,lw,w);gLine(HW,0,HW,L,lw,w);
+      gLine(-HW,NET-KIT,HW,NET-KIT,lw,w);gLine(-HW,NET+KIT,HW,NET+KIT,lw,w);gLine(0,0,0,NET-KIT,lw,w);gLine(0,NET+KIT,0,L,lw,w);}
+    ctx.globalAlpha=1;return;}
+  const hy=CY-F*Math.tan(cam.p);
+  const g=ctx.createLinearGradient(0,0,0,Math.max(hy,1));g.addColorStop(0,'#4aa3e8');g.addColorStop(1,'#cbe7f8');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,Math.max(0,hy)+1);ctx.fillStyle='#2e6b47';ctx.fillRect(0,hy,W,H-hy);
+  // tree line + fences
+  poly([[-30,0,40],[30,0,40],[30,5,40],[-30,5,40]],'#2a5a3c');
+  poly([[-14,0,22],[14,0,22],[14,3.4,22],[-14,3.4,22]],'rgba(20,52,36,.92)');
+  poly([[-9,0,-5],[-9,0,22],[-9,3.4,22],[-9,3.4,-5]],'rgba(28,66,46,.9)');
+  poly([[9,0,-5],[9,3.4,-5],[9,3.4,22],[9,0,22]],'rgba(28,66,46,.9)');
+  poly([[-9,0,-5],[9,0,-5],[9,0,22],[-9,0,22]],'#3f8a5c');
+  poly([[-HW-1.8,.001,-3],[HW+1.8,.001,-3],[HW+1.8,.001,L+3],[-HW-1.8,.001,L+3]],'#245f93');
+  poly([[-HW,.002,0],[HW,.002,0],[HW,.002,L],[-HW,.002,L]],'#2f7fc4');
+  poly([[-HW,.0025,NET-KIT],[HW,.0025,NET-KIT],[HW,.0025,NET+KIT],[-HW,.0025,NET+KIT]],'#3e97dc');
+  const w='#f4f8fc',lw=0.05;
+  gLine(-HW,0,HW,0,lw,w);gLine(-HW,L,HW,L,lw,w);gLine(-HW,0,-HW,L,lw,w);gLine(HW,0,HW,L,lw,w);
+  gLine(-HW,NET-KIT,HW,NET-KIT,lw,w);gLine(-HW,NET+KIT,HW,NET+KIT,lw,w);gLine(0,0,0,NET-KIT,lw,w);gLine(0,NET+KIT,0,L,lw,w);
+}
+function drawNet(){
+  if(AR.step===1||AR.step===2)return;
+  const px=POSTS/2;ctx.globalAlpha=AR.on&&!AR.step?.6:1;
+  poly([[-px,0,NET],[px,0,NET],[px,.914,NET],[0,NETH,NET],[-px,.914,NET]],'rgba(14,20,28,.36)');
+  ctx.strokeStyle='rgba(255,255,255,.13)';ctx.lineWidth=1;
+  for(let h=0.15;h<0.85;h+=0.15)seg3([-px,h,NET],[px,h,NET]);
+  for(let x=-px;x<=px;x+=0.5)seg3([x,0,NET],[x,NETH,NET]);
+  const m=proj(0,NETH,NET);const s=m?m.s:40;
+  ctx.strokeStyle='#f4f8fc';ctx.lineWidth=Math.max(2,0.06*s);ctx.beginPath();
+  [[-px,.914],[0,NETH],[px,.914]].forEach((p,i)=>{const q=proj(p[0],p[1],NET);if(q)i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y);});ctx.stroke();
+  ctx.strokeStyle='#1a222c';ctx.lineWidth=Math.max(3,0.07*s);seg3([-px,0,NET],[-px,.95,NET]);seg3([px,0,NET],[px,.95,NET]);ctx.globalAlpha=1;
+}
+// Opponent: drawn along the court's own "up", so he stands straight when you tilt the phone
+function drawCPU(){
+  const f=proj(cpu.x,0,cpu.z),t=proj(cpu.x,1.78,cpu.z);if(!f||!t)return;
+  const s=Math.hypot(t.x-f.x,t.y-f.y)/1.78;
+  ctx.save();ctx.translate(f.x,f.y);ctx.rotate(Math.atan2(t.x-f.x,f.y-t.y));ctx.scale(s,-s);ctx.lineCap=ctx.lineJoin='round';
+  const line=(c,w,...p)=>{ctx.strokeStyle=c;ctx.lineWidth=w;ctx.beginPath();p.forEach((q,i)=>i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.stroke();};
+  const oval=(c,x,y,a,b,r)=>{ctx.fillStyle=c;ctx.beginPath();ctx.ellipse(x,y,a,b,r||0,0,7);ctx.fill();};
+  const st=Math.sin(cpu.walk)*0.13,b=S.mode==='rally'?-0.05+Math.abs(Math.sin(cpu.walk))*0.03:0,sk='#c98d5e',sd='#b0774b';
+  oval('rgba(0,0,0,.32)',0,0,.42,.07);
+  for(const k of[-1,1]){const fx=k*.17+st*k,kx=k*.16+st*k*.4,ky=.47+b*.5;
+    line(k<0?sk:sd,.105,[k*.1,.88+b],[kx,ky],[fx,.1]);line('#f7f9fb',.075,[fx,.16],[fx,.1]);line('#e8432e',.09,[fx,.05],[fx+k*.05,.045]);
+    line('#1d2b40',.19,[k*.095,.9+b],[k*.14,.62+b]);}
+  line(sd,.075,[.2,1.36+b],[.33,1.14+b],[.2,1.02+b]); // free arm
+  ctx.fillStyle='#ff6b4a';ctx.beginPath();ctx.moveTo(-.23,1.44+b);ctx.quadraticCurveTo(0,1.52+b,.23,1.44+b);ctx.lineTo(.17,.88+b);ctx.lineTo(-.17,.88+b);ctx.closePath();ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,.85)';ctx.fillRect(-.185,1.13+b,.37,.05);
+  const w=cpu.swing>0?Math.sin(cpu.swing*Math.PI):0,ex=-.36+w*.1,ey=1.15+b+w*.1,hx=-.44+w*.42,hy=1.06+b+w*.32,an=.5-w*1.3;
+  line('#ff6b4a',.1,[-.2,1.38+b],[-.28,1.27+b+w*.05]);line(sk,.075,[-.27,1.28+b+w*.05],[ex,ey],[hx,hy]);
+  const px=hx-Math.sin(an)*.24,py=hy+Math.cos(an)*.24;line('#20242c',.035,[hx,hy],[px,py]);oval('#0b4f49',px,py,.115,.15,an);oval('#19c6b3',px,py,.1,.135,an);
+  line(sk,.1,[0,1.46+b],[0,1.55+b]);oval(sk,0,1.64+b,.1,.125);
+  ctx.fillStyle='#f7f9fb';ctx.beginPath();ctx.ellipse(0,1.675+b,.108,.11,0,0,Math.PI);ctx.fill();line('#d5dde6',.03,[-.1,1.675+b],[.1,1.675+b]);
+  oval('#1b1b1b',-.037,1.635+b,.013,.013);oval('#1b1b1b',.037,1.635+b,.013,.013);line('#7a4a2b',.014,[-.03,1.575+b],[.03,1.575+b]);
+  ctx.restore();
+}
+function drawCPUold(){
+  const f=proj(cpu.x,0,cpu.z),hip=proj(cpu.x,0.85,cpu.z),sh=proj(cpu.x,1.42,cpu.z),hd=proj(cpu.x,1.64,cpu.z);if(!f||!hip||!sh||!hd)return;
+  const s=f.s,st=Math.sin(cpu.walk)*0.12;
+  ctx.fillStyle='rgba(0,0,0,.25)';ctx.beginPath();ctx.ellipse(f.x,f.y,0.4*s,0.08*s,0,0,7);ctx.fill();
+  ctx.lineCap='round';ctx.strokeStyle='#1b2635';ctx.lineWidth=0.11*s;
+  ctx.beginPath();ctx.moveTo(hip.x-0.08*s,hip.y);ctx.lineTo(f.x-(0.16+st)*s,f.y);ctx.moveTo(hip.x+0.08*s,hip.y);ctx.lineTo(f.x+(0.16-st)*s,f.y);ctx.stroke();
+  const bw=0.42*s;ctx.fillStyle='#ff6b4a';rr(hip.x-bw/2,sh.y,bw,hip.y-sh.y+0.06*s,0.1*s);ctx.fill();
+  // arm + paddle on cpu's right (screen left)
+  const a=-0.6-cpu.swing*1.6,ax=sh.x-bw/2+0.03*s,ay=sh.y+0.06*s,hx=ax-Math.cos(a)*0.45*s,hy=ay-Math.sin(a)*0.45*s;
+  ctx.strokeStyle='#f1c27d';ctx.lineWidth=0.08*s;ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(hx,hy);ctx.stroke();
+  ctx.fillStyle='#14b8a6';ctx.beginPath();ctx.ellipse(hx-0.08*s,hy-0.12*s,0.1*s,0.14*s,a,0,7);ctx.fill();
+  ctx.fillStyle='#f1c27d';ctx.beginPath();ctx.arc(hd.x,hd.y,0.12*s,0,7);ctx.fill();
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(hd.x,hd.y-0.02*s,0.125*s,Math.PI,0);ctx.fill();
+}
+let bs=null;
+function drawBall(){
+  const sh=proj(ball.x,.004,ball.z);
+  if(sh){const r=R*sh.s;ctx.fillStyle=`rgba(0,0,0,${clamp(0.45-ball.y*0.12,0.08,0.45)})`;ctx.beginPath();ctx.ellipse(sh.x,sh.y,r*1.3,r*0.5,0,0,7);ctx.fill();}
+  const p=proj(ball.x,ball.y,ball.z);if(!p){bs=null;return;}const r=clamp(R*1.25*p.s,5,60);
+  const g=ctx.createRadialGradient(p.x-r*.35,p.y-r*.35,r*.1,p.x,p.y,r);g.addColorStop(0,'#fbffa8');g.addColorStop(.6,'#e2f526');g.addColorStop(1,'#a3bd00');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(p.x,p.y,r,0,7);ctx.fill();
+  if(r>7){ctx.fillStyle='rgba(110,130,0,.55)';[[.3,-.2],[-.35,.1],[.05,.45],[-.1,-.5]].forEach(o=>{ctx.beginPath();ctx.arc(p.x+o[0]*r,p.y+o[1]*r,r*.11,0,7);ctx.fill();});}
+  ctx.strokeStyle='rgba(20,30,0,.75)';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(p.x,p.y,r,0,7);ctx.stroke();
+  bs={x:p.x,y:p.y,r};
+}
+function hittable(){
+  if(S.mode==='serve_player')return true;
+  if(S.mode!=='rally'||S.lastHitter!=='cpu'||ball.z>NET)return false;
+  if(S.hits<3&&S.bounces===0)return false;
+  const dz=ball.z-(player.z+0.35);return dz>-1.1&&dz<1.1&&reachX()<=REACH&&ball.y<2.2;
+}
+// Paddle head outline in phone coordinates (metres): x across, y along the phone, face in the x–y plane
+const OUT=(()=>{const pts=[],cy=0.235,hw=0.095,hh=0.125,r=0.055;
+  [[hw-r,hh-r,0],[-hw+r,hh-r,Math.PI/2],[-hw+r,-hh+r,Math.PI],[hw-r,-hh+r,1.5*Math.PI]].forEach(c=>{
+    for(let i=0;i<=5;i++){const a=c[2]+i/5*Math.PI/2;pts.push([(c[0]+Math.cos(a)*r)*PS,(cy+c[1]+Math.sin(a)*r)*PS]);}});
+  return pts;})();
+function cPath(cs){ctx.beginPath();cs.forEach((c,i)=>{const s=c2s(c);i?ctx.lineTo(s[0],s[1]):ctx.moveTo(s[0],s[1]);});ctx.closePath();}
+function drawPaddle3D(){
+  const G=pad.G;if(!G)return;const X=G.X,Y=G.Y,Z=G.Z,h=pad.hand,T=0.012*PS;
+  const W3=(lx,ly,lz)=>[h[0]+X[0]*lx+Y[0]*ly+Z[0]*lz,h[1]+X[1]*lx+Y[1]*ly+Z[1]*lz,h[2]+X[2]*lx+Y[2]*ly+Z[2]*lz];
+  const fr=OUT.map(o=>toCam(...W3(o[0],o[1],T))),bk=OUT.map(o=>toCam(...W3(o[0],o[1],-T)));
+  if(fr.some(c=>c[2]<0.08)||bk.some(c=>c[2]<0.08))return;
+  // how squarely the face points at your eye: face-on = see-through, edge-on = solid side
+  const cc=toCam(...pad.head),nc=toCamDir(Z);
+  const dot=(nc[0]*cc[0]+nc[1]*cc[1]+nc[2]*cc[2])/(len(cc)||1),faceOn=Math.abs(dot),frontVis=dot<0;
+  const aFace=lerp(0.9,0.14,Math.pow(faceOn,0.6));
+  const h0=toCam(...W3(0,-0.03*PS,0)),h1=toCam(...W3(0,0.115*PS,0));
+  if(h0[2]>0.08&&h1[2]>0.08){const a=c2s(h0),b=c2s(h1);ctx.globalAlpha=0.92;ctx.strokeStyle='#20242c';ctx.lineCap='round';
+    ctx.lineWidth=Math.max(4,F*0.034*PS/h0[2]);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();}
+  const far=frontVis?bk:fr,near=frontVis?fr:bk;
+  ctx.globalAlpha=aFace*0.8;ctx.fillStyle='#0f4c81';cPath(far);ctx.fill();
+  const quads=[];for(let i=0;i<OUT.length;i++){const j=(i+1)%OUT.length;quads.push({q:[fr[i],fr[j],bk[j],bk[i]],d:fr[i][2]+fr[j][2]+bk[i][2]+bk[j][2]});}
+  quads.sort((a,b)=>b.d-a.d);const ec=flash>0?'#fff59d':'#141a24';ctx.globalAlpha=0.95;ctx.fillStyle=ec;ctx.strokeStyle=ec;ctx.lineWidth=1.2;
+  quads.forEach(o=>{cPath(o.q);ctx.fill();ctx.stroke();});
+  ctx.globalAlpha=aFace;ctx.fillStyle='#19c6b3';cPath(near);ctx.fill();
+  ctx.globalAlpha=Math.min(1,aFace+0.35);ctx.strokeStyle=flash>0?'#fff59d':'rgba(255,255,255,.85)';ctx.lineWidth=2;cPath(near);ctx.stroke();
+  ctx.globalAlpha=1;
+}
+function drawAlign(){
+  const c='#e6ff3a';ctx.lineWidth=3;
+  for(const[col,w]of[['rgba(0,0,0,.6)',6],[c,2.5]]){ctx.strokeStyle=col;ctx.lineWidth=w;ctx.beginPath();ctx.arc(CX,CY,22,0,7);ctx.moveTo(CX-36,CY);ctx.lineTo(CX-8,CY);ctx.moveTo(CX+8,CY);ctx.lineTo(CX+36,CY);ctx.moveTo(CX,CY-36);ctx.lineTo(CX,CY-8);ctx.moveTo(CX,CY+8);ctx.lineTo(CX,CY+36);ctx.stroke();}
+  ctx.fillStyle=c;ctx.beginPath();ctx.arc(CX,CY,3,0,7);ctx.fill();
+}
+let cued=false;
+function renderAR(now){
+  arCamera();drawScene();
+  if(AR.step){if(AR.step===3){drawCPU();drawNet();}else drawAlign();return;}
+  drawCPU();bs=null;
+  if(ball.z>NET){drawBall();drawNet();}else{drawNet();drawBall();}
+  // rim: the phone is the paddle
+  ctx.strokeStyle=flash>0?'#fff59d':'rgba(25,198,179,.75)';ctx.lineWidth=flash>0?16:8;rr(5,5,W-10,H-10,34);ctx.stroke();
+  const coming=S.mode==='rally'&&S.lastHitter==='cpu'&&ball.z>AR.z-0.8,hot=hittable();
+  if(hot&&coming&&!cued)tone(1500,0.05,'sine',0.22);cued=hot&&coming;
+  if(bs&&(coming||hot)){const t=clamp((ball.z-(AR.z+0.6))/Math.max(1,-ball.vz),0,1.2);
+    ctx.strokeStyle=hot?'rgba(255,240,70,.98)':'rgba(255,255,255,.8)';ctx.lineWidth=hot?5:3;ctx.beginPath();ctx.arc(bs.x,bs.y,bs.r+7+(S.mode==='rally'?t*55:Math.sin(now/90)*2),0,7);ctx.stroke();}
+  // arrow when the ball is off screen
+  const c=toCam(ball.x,ball.y,ball.z),on=bs&&bs.x>0&&bs.x<W&&bs.y>0&&bs.y<H;
+  if(!on&&(S.mode==='rally'||S.mode==='serve_player')&&ball.z>AR.z){const a=Math.atan2(-c[1],c[0]),q=Math.min((W/2-44)/Math.abs(Math.cos(a)||1e-6),(H/2-110)/Math.abs(Math.sin(a)||1e-6));
+    ctx.save();ctx.translate(CX+Math.cos(a)*q,CY+Math.sin(a)*q);ctx.rotate(a);ctx.fillStyle=hot?'#fff046':'#e6ff3a';ctx.strokeStyle='rgba(0,0,0,.6)';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(24,0);ctx.lineTo(-14,-18);ctx.lineTo(-5,0);ctx.lineTo(-14,18);ctx.closePath();ctx.stroke();ctx.fill();ctx.restore();}
+}
+function render(now){
+  updatePad(now);
+  if(AR.on)return renderAR(now);
+  drawScene();drawCPU();
+  if(ball.z>NET)drawBall();drawNet();
+  if(ball.z<=NET){const bd=toCam(ball.x,ball.y,ball.z)[2],pd=toCam(...pad.head)[2];
+    if(S.mode==='menu')drawBall();else if(bd>pd){drawBall();drawPaddle3D();}else{drawPaddle3D();drawBall();}}
+  else if(S.mode!=='menu')drawPaddle3D();
+  if(bs&&S.mode!=='menu'){
+    if(hittable()){const pr=bs.r+6+Math.sin(now/90)*2;ctx.strokeStyle='rgba(255,240,70,.95)';ctx.lineWidth=3;ctx.beginPath();ctx.arc(bs.x,bs.y,pr,0,7);ctx.stroke();}
+  }
+}
+resize();
+let last=performance.now();
+function frame(now){requestAnimationFrame(frame);const dt=Math.min(0.05,(now-last)/1000);last=now;
+  lowSm=lerp(lowSm,lowered,1-Math.exp(-dt*12));
+  if(S.mode==='menu'){S.t+=dt;ball.x=Math.sin(S.t*.7)*1.5;ball.z=8+Math.sin(S.t*.9)*3;ball.y=1+Math.abs(Math.sin(S.t*2.2))*1.2;cpu.x=Math.sin(S.t*.5)*1.2;}
+  else if(S.mode!=='paused'&&S.mode!=='over'&&S.mode!=='align')update(dt,now);
+  render(now);}
+requestAnimationFrame(frame);
+
+// ---------- input ----------
+// Phone angle drives the 3D paddle; how fast it turns is the swing.
+addEventListener('deviceorientation',e=>{
+  if(e.beta==null)return;
+  const now=performance.now(),m=devMatrix(e.alpha||0,e.beta,e.gamma||0);ori.raw=m;AR.hist.push({t:now,m});if(AR.hist.length>40)AR.hist.shift();
+  if(ori.H==null)ori.H=headingOf(m);
+  const H=ori.H,X0=e2g(m.X,H),off=-(ori.tilt!=null?ori.tilt:(HOLD[set.hold]||0))*Math.PI/180;
+  // treat your normal holding angle as "straight ahead" so you don't have to lift the phone upright
+  const G={X:X0,Y:rot(e2g(m.Y,H),X0,off),Z:rot(e2g(m.Z,H),X0,off)};
+  ori.Zraw=e2g(m.Z,H); // true paddle-face direction (no watching-angle offset) for shot height and aim
+  if(ori.G){const dt=(now-ori.t)/1000;
+    if(dt>0.004&&dt<0.25){const P=ori.G,R=(r,c)=>G.X[r]*P.X[c]+G.Y[r]*P.Y[c]+G.Z[r]*P.Z[c];
+      const w=[(R(2,1)-R(1,2))/2/dt,(R(0,2)-R(2,0))/2/dt,(R(1,0)-R(0,1))/2/dt];
+      ori.turn=len(w);const v=cross(w,G.Y.map(x=>x*0.55)),sp=len(v),th=SENS[set.sens].v; // forearm + paddle ≈ 55 cm lever
+      if(sp>th&&v[1]>-0.5*sp&&playing())triggerSwing(clamp(0.15+(sp-th)/12,0,1),v,v);
+      else if(performance.now()-swing.t<230&&!swing.used&&sp>len(swing.vec||[0,0,0]))swing.vec=v;
+      // contact happens at the fastest point of the swing, like a real paddle
+      if(!swing.used&&!swing.peakDone&&performance.now()-swing.t<230){if(sp>swing.peakSp){swing.peakSp=sp;swing.timing=timingNow();}else if(sp<swing.peakSp*0.85)swing.peakDone=true;}}}
+  // look where the back of the phone points, only while it's held up and fairly still
+  if(view.needRecenter&&now>view.resetUntil&&(ori.turn||0)<2.5){
+    const tilt=Math.acos(clamp(m.Y[2],-1,1))*180/Math.PI; // degrees back from upright
+    if(view.kind==='point'?tilt<=75:G.Y[1]>0.8){
+      ori.H=safeHeading(m);
+      view.needRecenter=false;view.kind=null;ori.G=null;ori.t=now;return;}}
+  {const lk=[-G.Z[0],-G.Z[1],-G.Z[2]],upw=G.Y[1],turn=ori.G?ori.turn||0:0,hz=Math.hypot(lk[0],lk[2]);
+   if(!view.needRecenter&&upw>0.6&&turn<4&&hz>0.3){view.tYaw=clamp(Math.atan2(lk[0],lk[2]),-1.3,1.3);view.tPitch=clamp(0.22+Math.asin(clamp(-lk[1],-1,1))*0.75,-0.1,0.8);view.manual=true;}}
+  ori.G=G;ori.t=now;
+  if(!ori.live){ori.live=true;sensorsLive=true;setHint();}
+});
+addEventListener('devicemotion',e=>{
+  const a=e.acceleration,th=SENS[set.sens];
+  if(ori.raw&&a&&a.x!=null){ori.motion=true;const m=ori.raw;
+    const ea=[m.X[0]*a.x+m.Y[0]*a.y+m.Z[0]*a.z,m.X[1]*a.x+m.Y[1]*a.y+m.Z[1]*a.z,m.X[2]*a.x+m.Y[2]*a.y+m.Z[2]*a.z];
+    const ga=e2g(ea,ori.H),mag=len(ga);
+    if(mag>th.acc&&ga[1]>-0.5*mag&&playing())triggerSwing(clamp(0.2+(mag-th.acc)/30,0,1),ga);
+    // a straight punch barely rotates the phone: track its peak from acceleration so contact lands at full punch
+    if(!swing.used&&!swing.peakDone&&performance.now()-swing.t<230){if(mag>(swing.peakAcc||0)){swing.peakAcc=mag;swing.timing=timingNow();}else if(mag<swing.peakAcc*0.85&&mag<(swing.peakAcc||0)-2)swing.peakDone=true;}
+  }else if(!ori.live){const r=e.rotationRate;if(!r||r.alpha==null)return; // no orientation: plain spin speed
+    if(!sensorsLive){sensorsLive=true;setHint();}
+    const rs=Math.hypot(r.alpha||0,r.beta||0,r.gamma||0);if(rs>th.rot&&playing())triggerSwing(clamp(0.2+(rs-th.rot)/1400,0,1),null);}
+});
+addEventListener('mousemove',e=>{const t=performance.now(),dt=Math.max(1,t-mouse.lt);mouse.v=Math.hypot(e.clientX-mouse.lx,e.clientY-mouse.ly)/dt*1000;mouse.vx=(e.clientX-mouse.lx)/dt*1000;mouse.lt=t;mouse.lx=e.clientX;mouse.ly=e.clientY;
+  if(!ori.live){lowered=clamp((e.clientY/H-0.4)/0.35,0,1);mouseYaw=(0.5-e.clientX/W)*0.8;}});
+cv.addEventListener('mousedown',()=>{if(playing())triggerSwing(clamp(0.35+mouse.v/2500,0.2,1),[clamp(mouse.vx/1500,-1,1),0.2,1]);});
+let tStart=null;
+cv.addEventListener('touchstart',e=>{if(sensorsLive||!playing())return;e.preventDefault();const t=e.touches[0];tStart={x:t.clientX,y:t.clientY,t:performance.now()};if(lowered<0.6)lowered=0.8;triggerSwing(0.5,null);},{passive:false});
+cv.addEventListener('touchmove',e=>{if(!tStart||sensorsLive)return;const t=e.touches[0],dt=Math.max(1,performance.now()-tStart.t),v=Math.hypot(t.clientX-tStart.x,t.clientY-tStart.y)/dt*1000;
+  if(performance.now()-swing.t<150)swing.s=Math.max(swing.s,clamp(0.4+v/3000,0,1));},{passive:true});
+function updKeys(){keyMove=(keysDown.ArrowRight||keysDown.KeyD?1:0)-(keysDown.ArrowLeft||keysDown.KeyA?1:0);}
+addEventListener('keyup',e=>{keysDown[e.code]=false;updKeys();});
+addEventListener('keydown',e=>{keysDown[e.code]=true;updKeys();if(e.code==='Space'||e.code==='Enter'){if(playing()){e.preventDefault();triggerSwing(0.6,[clamp(mouse.vx/1500,-1,1),0.2,1]);}}else if(e.code==='Escape'||e.code==='KeyP')togglePause();else if(e.code==='KeyC')recenter();});
+const playing=()=>S.mode!=='menu'&&S.mode!=='paused'&&S.mode!=='over'&&S.mode!=='align';
+function askMotion(){
+  const reqs=[];
+  try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission)reqs.push(DeviceOrientationEvent.requestPermission().catch(()=>'denied'));}catch(e){}
+  try{if(typeof DeviceMotionEvent!=='undefined'&&DeviceMotionEvent.requestPermission)reqs.push(DeviceMotionEvent.requestPermission().catch(()=>'denied'));}catch(e){}
+  return Promise.all(reqs);
+}
+
+// ---------- UI ----------
+let msgT=0;
+function showMsg(t,ms){const m=$('msg');m.textContent=t;m.classList.add('on');clearTimeout(msgT);msgT=setTimeout(()=>m.classList.remove('on'),ms||1200);}
+function hud(){$('sYou').textContent=S.you;$('sCpu').textContent=S.cpu;$('scYou').classList.toggle('srv',S.server==='player');$('scCpu').classList.toggle('srv',S.server==='cpu');}
+function setHint(){
+  const m=$('mot');if(m){m.textContent=sensorsLive?'Motion on':'Motion off';m.classList.toggle('on',sensorsLive);}
+  $('pMotion').style.display=sensorsLive?'none':'block';
+  $('centerBtn').style.display=ori.live?'':'none';
+  if(S.mode==='menu'||S.mode==='align'){$('hint').textContent='';return;}
+  if(S.tiltHint){$('hint').textContent=(S.lastShot?S.lastShot+'  ·  ':'')+(ori.live?'Tilt left/right to move':'Arrow keys to move');return;}
+  $('hint').textContent=sensorsLive?'Swing when the ring closes and turns yellow':(matchMedia('(pointer:coarse)').matches?'Motion is off: tap to swing, or open Pause to turn motion on':'Click or press Space to swing');}
+document.querySelectorAll('.seg').forEach(sg=>{const k=sg.dataset.k;const paint=()=>sg.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===set[k]));paint();
+  sg.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;set[k]=b.dataset.v;paint();try{localStorage.setItem('pp_ar_set',JSON.stringify(set))}catch(err){}});});
+function openPanel(title,text,main){$('pTitle').textContent=title;$('pText').textContent=text;$('pMain').textContent=main;$('panel').classList.remove('hide');}
+function togglePause(){if(S.mode==='paused'){$('panel').classList.add('hide');S.mode=S.prev;last=performance.now();}
+  else if(playing()){S.prev=S.mode;S.mode='paused';openPanel('Paused',`You ${S.you} – CPU ${S.cpu}. Motion controls: ${sensorsLive?'on':'off. On iPhone tap the button below and choose Allow'}.`,'Resume');setHint();}}
+$('centerBtn').addEventListener('click',()=>{recenter();showMsg('Net centered',800);});
+$('pMotion').addEventListener('click',()=>{initAudio();askMotion().then(r=>{setTimeout(()=>{setHint();
+  $('pText').textContent=sensorsLive?'Motion controls are on. Resume and swing your phone.':(r.includes('denied')?'Motion access was denied. On iPhone: Settings › Apps › Safari › Advanced › Website Data, remove netlify.app, reload, and tap Allow.':'No motion data yet. Make sure you opened the https:// Netlify link, then try again.');},600);});});
+$('pauseBtn').addEventListener('click',togglePause);
+$('pMain').addEventListener('click',()=>{if(S.mode==='paused')togglePause();else{$('panel').classList.add('hide');newGame();}});
+$('pQuit').addEventListener('click',()=>{$('panel').classList.add('hide');S.mode='menu';AR.on=false;AR.step=0;document.body.classList.remove('ar');if(AR.stream){AR.stream.getTracks().forEach(t=>t.stop());AR.stream=null;}resize();$('menu').classList.remove('hide');$('hud').classList.remove('on');$('hint').textContent='';});
+function newGame(){S.you=0;S.cpu=0;S.server='player';player.x=AR.x;player.z=AR.z;cpu.x=-1.5;cpu.z=14;ori.tilt=0;
+  $('menu').classList.add('hide');$('align').classList.remove('on');AR.step=0;$('hud').classList.add('on');nextPoint();setHint();setTimeout(setHint,1500);}
+// ---------- lining up ----------
+function alignStep(n,err){
+  S.mode='align';AR.step=n;$('hud').classList.remove('on');$('msg').classList.remove('on');$('hint').textContent='';$('panel').classList.add('hide');$('align').classList.add('on');
+  $('tune').style.display=n===3?'grid':'none';$('aSkip').style.display=n===3?'none':'';$('aRedo').style.display=n===1?'none':'';
+  $('aT').textContent=['','1. Left net post','2. Right net post','Does it match?'][n];
+  $('aP').textContent=err||(!ori.live&&n<3?'No motion data yet. If you tapped Don\u2019t Allow, reload and tap Allow. You can still try it with No real net here.':['','Put the target on the ground at the bottom of the left post, hold still, and tap.','Stay on the same spot. Put the target on the bottom of the right post and tap.','The yellow court should sit on the real one. Nudge it if it\u2019s off, then play.'][n]);
+  $('aGo').textContent=['','Set left post','Set right post','Play'][n];
+}
+const aimRay=()=>{const m=pastRaw(150);return m&&[-m.Z[0],-m.Z[1],-m.Z[2]];};
+$('aGo').addEventListener('click',()=>{
+  if(AR.step===3)return AR.resume?resumeAligned():newGame();
+  const d=aimRay();if(!d)return alignStep(AR.step);
+  if(AR.step===1){if(d[2]>-0.03)return alignStep(1,'Aim lower, at the ground where the post stands.');AR.left=d;return alignStep(2);}
+  const q=solveNet(AR.left,d);if(q.err)return alignStep(1,q.err+' Let\u2019s try the left post again.');
+  AR.x=q.x;AR.z=q.z;AR.h=q.h;ori.H=q.H;ori.G=null;cpu.x=0;cpu.z=14;alignStep(3);
+});
+function resumeAligned(){AR.resume=false;AR.step=0;$('align').classList.remove('on');$('hud').classList.add('on');nextPoint();setHint();}
+$('aRedo').addEventListener('click',()=>alignStep(1));
+$('aSkip').addEventListener('click',()=>{AR.x=0;AR.z=-0.4;AR.h=1.4;const m=pastRaw(150);if(m){ori.H=headingOf(m);ori.G=null;}set.lines='full';document.querySelectorAll('[data-k=lines] button').forEach(b=>b.classList.toggle('on',b.dataset.v==='full'));cpu.x=0;cpu.z=14;alignStep(3);$('aP').textContent='A net is now straight ahead of you, about 23 feet away. Make sure you have room, then play.';});
+$('tune').addEventListener('click',e=>{const t=e.target.dataset.t;if(!t)return;const k=0.4*Math.PI/180;
+  if(t==='l')ori.H-=k;if(t==='r')ori.H+=k;if(t==='u')AR.h-=0.03;if(t==='d')AR.h+=0.03;
+  if(t==='b')AR.fov=Math.max(45,AR.fov-1);if(t==='s')AR.fov=Math.min(90,AR.fov+1);
+  try{localStorage.setItem('pp_ar_fov',AR.fov)}catch(err){}});
+$('pAlign').addEventListener('click',()=>{AR.resume=S.mode==='paused';alignStep(1);});
+async function startCamera(){
+  if(AR.stream&&AR.stream.getVideoTracks().some(t=>t.readyState==='live')){$('cam').play().catch(()=>{});return'';}
+  if(!navigator.mediaDevices)return'This browser can\u2019t open the camera here. Open the https link in Safari or Chrome.';
+  try{AR.stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    $('cam').srcObject=AR.stream;await $('cam').play().catch(()=>{});return'';}
+  catch(e){return e.name==='NotAllowedError'?'The camera is blocked. Allow it for this site in your browser settings, then reload.':'Couldn\u2019t open the camera. Close other apps using it, then reload.';}
+}
+$('startBtn').addEventListener('click',()=>{
+  initAudio();try{AC&&AC.resume()}catch(e){}
+  const perm=askMotion();
+  try{if(matchMedia('(pointer:coarse)').matches&&document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().then(()=>screen.orientation&&screen.orientation.lock&&screen.orientation.lock('portrait').catch(()=>{})).catch(()=>{});}catch(e){}
+  try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(w=>wake=w).catch(()=>{});}catch(e){}
+  const camP=startCamera();
+  perm.then(()=>camP).then(err=>{AR.on=true;AR.resume=false;document.body.classList.add('ar');$('menu').classList.add('hide');resize();
+    setTimeout(()=>alignStep(1,err||undefined),350);});
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(playing())togglePause();}else if(AR.on)startCamera();});
+}
+</script>
+</body>
+</html>

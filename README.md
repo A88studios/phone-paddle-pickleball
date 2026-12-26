@@ -10,6 +10,7 @@ A browser game where your phone is the paddle. You stand on a 3D court; the scre
 
 ## Files
 - `index.html` – the whole game (canvas renderer, physics, AI, motion input)
+- `ar.html` – AR version: camera view, lined up to a real net by sighting the base of each post (`/ar.html`)
 - `manifest.webmanifest`, `icon.svg` – "Add to Home Screen" support (fullscreen, portrait)
 - `netlify.toml` – publishes the folder and allows motion sensors
 
