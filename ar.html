@@ -93,7 +93,7 @@ button:focus-visible{outline:3px solid #e6ff3a;outline-offset:2px}
       <li>Line up the game by aiming at the bottom of each net post.</li>
       <li>Hold the phone up like a paddle, with the back camera facing the net. The ring around the ball closes as it reaches you. Swing or punch when it turns yellow.</li>
       <li>Point the phone where you want the shot to go. Tip it up for a lob, swing harder to hit deeper.</li>
-      <li>Stay near your starting spot. The game sends the ball to you.</li>
+      <li>You can step to the ball. If the court slips sideways, point at the middle of the net and tap Center.</li>
     </ol>
     <div class="opt"><span>Dominant hand</span><div class="seg" data-k="hand"><button data-v="left">Left</button><button data-v="right">Right</button></div></div>
     <div class="opt"><span>Opponent</span><div class="seg" data-k="diff"><button data-v="easy">Easy</button><button data-v="normal">Normal</button><button data-v="hard">Hard</button></div></div>
@@ -148,7 +148,7 @@ const cv=$('c'),ctx=cv.getContext('2d');
 let W=0,H=0,F=1,CX=0,CY=0;
 // Phones only: if the browser auto-rotates to landscape, rotate the game back so it stays portrait.
 function screenAngle(){let a=typeof window.orientation==='number'?window.orientation:(window.screen&&screen.orientation&&screen.orientation.angle)||0;if(a===270)a=-90;return a;}
-function resize(){const d=Math.min(window.devicePixelRatio||1,2),app=$('app'),vw=innerWidth,vh=innerHeight;
+function resize(){if(AR.xr){const a=$('app');a.style.width='100%';a.style.height='100%';a.style.transform='';return;}const d=Math.min(window.devicePixelRatio||1,2),app=$('app'),vw=innerWidth,vh=innerHeight;
   const a=screenAngle(),flip=matchMedia('(pointer:coarse)').matches&&vw>vh&&(a===90||a===-90);
   if(flip){app.style.width=vh+'px';app.style.height=vw+'px';app.style.transform=a===90?`translate(0,${vh}px) rotate(-90deg)`:`translate(${vw}px,0) rotate(90deg)`;}
   else{app.style.width=vw+'px';app.style.height=vh+'px';app.style.transform='';}
@@ -156,17 +156,87 @@ function resize(){const d=Math.min(window.devicePixelRatio||1,2),app=$('app'),vw
 // ---------- AR: the phone's camera is the game camera ----------
 // Position is fixed at the spot found when lining up; direction follows the phone's motion sensors.
 const POSTS=6.71; // real net posts are 22 ft apart
-const AR={on:false,x:0,z:-0.4,h:1.4,fov:66,basis:null,hist:[],step:0,left:null,stream:null};
+const AR={on:false,x:0,z:-0.4,h:1.4,fov:66,basis:null,hist:[],step:0,left:null,stream:null,virtual:false,xr:null,xrOK:false,org:[0,0,0],pos:[0,0,0],anchor:null,anchorOrg:null};
 try{const f=+localStorage.getItem('pp_ar_fov');if(f>=45&&f<=90)AR.fov=f;}catch(e){}
-function arLens(){const v=$('cam');v.style.width=innerWidth+'px';v.style.height=innerHeight+'px';if(!AR.on)return;
+function arLens(){if(AR.xr)return;const v=$('cam');v.style.width=innerWidth+'px';v.style.height=innerHeight+'px';if(!AR.on)return;
   const a=v.videoWidth||1080,b=v.videoHeight||1920,k=Math.max(innerWidth/a,innerHeight/b);
   F=k*Math.max(a,b)/2/Math.tan(AR.fov*Math.PI/360);CX=W/2;CY=H/2;}
 // phone axes as they were ms ago (camera frames arrive late; a tap also jogs the phone)
+function past(ms){const t=performance.now()-ms,h=AR.hist;for(let i=h.length-1;i>=0;i--)if(h[i].t<=t)return h[i];return h[0]||null;}
 function pastRaw(ms){const t=performance.now()-ms,h=AR.hist;for(let i=h.length-1;i>=0;i--)if(h[i].t<=t)return h[i].m;return h.length?h[0].m:null;}
-function arCamera(){arLens();const m=pastRaw(45);
+function arCamera(){if(AR.xr)return;arLens();const m=pastRaw(45);
   AR.basis=m?{X:e2g(m.X,ori.H),Y:e2g(m.Y,ori.H),Z:e2g(m.Z,ori.H)}:{X:[1,0,0],Y:[0,Math.cos(.14),Math.sin(.14)],Z:[0,Math.sin(.14),-Math.cos(.14)]};
   cam.x=AR.x;cam.y=AR.h;cam.z=AR.z;}
 const dot3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+// ---------- full AR tracking (WebXR / ARCore): the phone's position is tracked too ----------
+// "earth" frame here: x, -z, y of the XR world. AR.org = middle of the net on the ground.
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+function placeXR(){const g=e2g(sub(AR.pos,AR.org),ori.H||0);AR.x=g[0];AR.h=g[1];AR.z=g[2]+NET;}
+// turn the court to heading H without moving where you stand on it
+function turnXR(H){const g=[AR.x,AR.h,AR.z-NET],c=Math.cos(H),n=Math.sin(H);
+  AR.org=sub(AR.pos,[g[0]*c+g[2]*n,-g[0]*n+g[2]*c,g[1]]);ori.H=H;AR.anchor=null;AR.anchorOrg=AR.org.slice();}
+function shiftXR(x,y,z){const H=ori.H,c=Math.cos(H),n=Math.sin(H);AR.org=[AR.org[0]+x*c+z*n,AR.org[1]-x*n+z*c,AR.org[2]+y];AR.anchor=null;AR.anchorOrg=AR.org.slice();}
+// Two sightings, from wherever you stood: find the ground height that makes the posts 22 ft apart.
+function solveXR(a,b){
+  const ray=s=>[-s.m.Z[0],-s.m.Z[1],-s.m.Z[2]],da=ray(a),db=ray(b);
+  if(da[2]>-0.03||db[2]>-0.03)return{err:'Aim lower, at the ground where the post stands.'};
+  const hit=(o,d,f)=>{const k=(o[2]-f)/-d[2];return[o[0]+d[0]*k,o[1]+d[1]*k];};
+  let best=null;const top=Math.min(a.p[2],b.p[2]);
+  for(let h=.5;h<=2.2;h+=.005){const f=top-h,P=hit(a.p,da,f),Q=hit(b.p,db,f),e=Math.hypot(Q[0]-P[0],Q[1]-P[1])-POSTS,c=e*e+.05*(h-1.35)**2;if(!best||c<best.c)best={c,e,f,P,Q};}
+  if(Math.abs(best.e)>.9)return{err:'Those two spots aren\u2019t a pickleball net apart. Aim at the bottom of each post.'};
+  const{P,Q,f}=best,l=Math.hypot(Q[0]-P[0],Q[1]-P[1]);let n=[-(Q[1]-P[1])/l,(Q[0]-P[0])/l];
+  const M=[(P[0]+Q[0])/2,(P[1]+Q[1])/2];let dist=(M[0]-b.p[0])*n[0]+(M[1]-b.p[1])*n[1];if(dist<0){n=[-n[0],-n[1]];dist=-dist;}
+  if(dist<.5)return{err:'Stand back from the net, on your side of the court.'};
+  return{org:[M[0],M[1],f],H:Math.atan2(n[0],n[1])};
+}
+const GLX={};
+function initGL(gl){const sh=(t,c)=>{const o=gl.createShader(t);gl.shaderSource(o,c);gl.compileShader(o);return o;},pr=gl.createProgram();
+  gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec2 p;varying vec2 u;void main(){u=p*.5+.5;gl_Position=vec4(p,0.,1.);}'));
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec2 u;uniform sampler2D t;void main(){gl_FragColor=texture2D(t,u);}'));
+  gl.bindAttribLocation(pr,0,'p');gl.linkProgram(pr);gl.useProgram(pr);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+  for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);}
+async function startXR(){ // must be called straight from the tap
+  const ses=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['dom-overlay'],optionalFeatures:['anchors'],domOverlay:{root:$('app')}});
+  try{
+    if(!GLX.gl){GLX.gl=document.createElement('canvas').getContext('webgl',{xrCompatible:true,alpha:true});initGL(GLX.gl);}
+    await GLX.gl.makeXRCompatible();
+    GLX.layer=new XRWebGLLayer(ses,GLX.gl);await ses.updateRenderState({baseLayer:GLX.layer});
+    GLX.space=await ses.requestReferenceSpace('local');
+  }catch(e){ses.end().catch(()=>{});throw e;}
+  AR.xr=ses;AR.hist=[];ori.G=null;AR.anchor=null;AR.anchorOrg=null;GLX.lost=0;GLX.seen=false;
+  ses.addEventListener('end',()=>{AR.xr=null;AR.on=false;AR.step=0;AR.hist=[];ori.live=sensorsLive=false;ori.raw=ori.G=null;cv.style.visibility='';
+    S.mode='menu';$('align').classList.remove('on');$('panel').classList.add('hide');$('hud').classList.remove('on');$('hint').textContent='';$('menu').classList.remove('hide');document.body.classList.remove('ar');resize();});
+  cv.style.visibility='hidden';ses.requestAnimationFrame(xrFrame);
+}
+function xrFrame(t,fr){
+  const ses=fr.session;if(AR.xr!==ses)return;ses.requestAnimationFrame(xrFrame);
+  const gl=GLX.gl,L=GLX.layer,now=performance.now(),pose=fr.getViewerPose(GLX.space);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,L.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+  if(!pose||!pose.views.length){if(GLX.seen&&now-GLX.lost>2500){GLX.lost=now;showMsg('Lost the court. Point at the net and hold still',2200);}if(S.mode!=='align')last=now;return;}
+  if(!GLX.seen){GLX.seen=true;if(S.mode==='align')alignStep(AR.step);}
+  const v=pose.views[0],vp=L.getViewport(v),q=v.transform.matrix,pm=v.projectionMatrix;
+  // canvas matches the camera picture exactly, using the lens values the phone reports
+  const w=Math.max(innerWidth,1),h=w*vp.height/vp.width,d=Math.min(window.devicePixelRatio||1,1.75),cw=Math.round(w*d),ch=Math.round(h*d);
+  if(cv.width!==cw||cv.height!==ch){cv.width=cw;cv.height=ch;ctx.setTransform(d,0,0,d,0,0);}
+  W=w;H=h;F=W/2*pm[0];CX=W/2*(1-pm[8]);CY=H/2*(1+pm[9]);
+  const m={X:[q[0],-q[2],q[1]],Y:[q[4],-q[6],q[5]],Z:[q[8],-q[10],q[9]]},prev=AR.hist[AR.hist.length-1];
+  AR.pos=[q[12],-q[14],q[13]];
+  if(AR.anchor){const ap=fr.trackedAnchors&&fr.trackedAnchors.has(AR.anchor)&&fr.getPose(AR.anchor.anchorSpace,GLX.space);
+    if(ap){const o=ap.transform.position,n=[o.x,-o.z,o.y];AR.org=n;}}
+  else if(AR.anchorOrg&&AR.step===0&&fr.createAnchor){const o=AR.anchorOrg;AR.anchorOrg=null;
+    try{fr.createAnchor(new XRRigidTransform({x:o[0],y:o[2],z:-o[1]}),GLX.space).then(a=>{if(o[0]===AR.org[0]&&o[1]===AR.org[1]&&o[2]===AR.org[2])AR.anchor=a;else a.delete();}).catch(()=>{});}catch(e){}}
+  AR.hist.push({t:now,m,p:AR.pos});if(AR.hist.length>40)AR.hist.shift();
+  onOrient(m);placeXR();
+  // a straight punch: the phone's own travel speed (two fast readings in a row, so a tracking jump doesn't count)
+  if(prev&&now-prev.t>4&&now-prev.t<120){const vel=e2g(sub(AR.pos,prev.p).map(x=>x*1000/(now-prev.t)),ori.H),sp=len(vel),th=SENS[set.sens].v*.8;
+    if(sp>th&&GLX.sp>th&&sp<12&&vel[1]>-.6*sp&&playing())triggerSwing(clamp(.2+(sp-th)/6,0,1),vel,vel);GLX.sp=sp;}
+  const B={X:e2g(m.X,ori.H),Y:e2g(m.Y,ori.H),Z:e2g(m.Z,ori.H)};AR.basis=B;cam.x=AR.x;cam.y=AR.h;cam.z=AR.z;
+  step(now);
+  gl.viewport(vp.x,vp.y,vp.width,vp.height);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv);gl.drawArrays(gl.TRIANGLES,0,3);
+}
+if(navigator.xr&&navigator.xr.isSessionSupported)navigator.xr.isSessionSupported('immersive-ar').then(ok=>{AR.xrOK=ok;}).catch(()=>{});
 // Two sightings of the post bases + their known spacing give where you stand, phone height and court direction.
 function solveNet(a,b){
   if(a[2]>-0.03||b[2]>-0.03)return{err:'Aim lower, at the ground where the post stands.'};
@@ -241,7 +311,7 @@ const ori={raw:null,H:null,G:null,t:0,live:false,motion:false,tilt:null};
 // re-capture forward without ever flipping it around (the phone may be facing either way)
 function safeHeading(m){let h=headingOf(m);if(ori.H!=null){let d=Math.atan2(Math.sin(h-ori.H),Math.cos(h-ori.H));if(Math.abs(d)>Math.PI/2)h+=Math.PI;}return h;}
 // fix sideways drift: you point at the middle of the net, we turn the court to match
-function recenter(){const m=pastRaw(150);if(!m)return;ori.H=Math.atan2(-m.Z[0],-m.Z[1])-Math.atan2(-AR.x,NET-AR.z);ori.G=null;}
+function recenter(){const m=pastRaw(150);if(!m)return;if(AR.xr){turnXR(Math.atan2(-m.Z[0],-m.Z[1])-Math.atan2(-AR.x,NET-AR.z));ori.G=null;return;}ori.H=Math.atan2(-m.Z[0],-m.Z[1])-Math.atan2(-AR.x,NET-AR.z);ori.G=null;}
 // Paddle pose used when there are no sensors (computer / tap mode)
 function synthG(t,yaw,sw){
   let X=[1,0,0],Y=[0,1,0],Z=[0,0,-1];const ax=[1,0,0],p=t*1.35;
@@ -422,7 +492,7 @@ function cpuShot(isServe){
   }else{
     const pace=Math.hypot(ball.vx,ball.vz);const err=D.err+Math.max(0,pace-7)*0.03;
     let tx=clamp(-player.x*0.6+(Math.random()*2-1)*2.0,-2.7,2.7),tz=0.8+Math.random()*4.0,T=D.T[0]+Math.random()*(D.T[1]-D.T[0]),clear=0.25;
-    tz=clamp(player.z+1.8+Math.random()*1.8,0.6,4.6);tx=toYou(tz,0.8);
+    tz=clamp(player.z+1.8+Math.random()*1.8,0.6,4.6);tx=toYou(tz,AR.xr?{easy:.8,normal:1.3,hard:1.9}[set.diff]:0.8);
     if(Math.random()<err){const k=Math.random();if(k<0.4){T=0.55;tz=4;clear=null;}else if(k<0.7)tz=-0.6-Math.random()*1.2;else tx=Math.sign(tx||1)*(3.4+Math.random());}
     launch(tx,tz,T,clear);S.isServe=false;S.hits++;
   }
@@ -596,12 +666,17 @@ function drawAlign(){
   for(const[col,w]of[['rgba(0,0,0,.6)',6],[c,2.5]]){ctx.strokeStyle=col;ctx.lineWidth=w;ctx.beginPath();ctx.arc(CX,CY,22,0,7);ctx.moveTo(CX-36,CY);ctx.lineTo(CX-8,CY);ctx.moveTo(CX+8,CY);ctx.lineTo(CX+36,CY);ctx.moveTo(CX,CY-36);ctx.lineTo(CX,CY-8);ctx.moveTo(CX,CY+8);ctx.lineTo(CX,CY+36);ctx.stroke();}
   ctx.fillStyle=c;ctx.beginPath();ctx.arc(CX,CY,3,0,7);ctx.fill();
 }
+// The real net is in front of the opponent: rub out whatever is drawn behind it (a trace shows through the mesh)
+function hideBehindNet(){const w=POSTS/2;ctx.save();ctx.globalCompositeOperation='destination-out';
+  poly([[-w,0,NET],[w,0,NET],[w,.914,NET],[0,NETH,NET],[-w,.914,NET]],AR.virtual?'rgba(0,0,0,.5)':'rgba(0,0,0,.9)');ctx.restore();}
 let cued=false;
 function renderAR(now){
   arCamera();drawScene();
-  if(AR.step){if(AR.step===3){drawCPU();drawNet();}else drawAlign();return;}
+  if(AR.step){if(AR.step===3){drawCPU();hideBehindNet();drawNet();}else drawAlign();return;}
   drawCPU();bs=null;
-  if(ball.z>NET){drawBall();drawNet();}else{drawNet();drawBall();}
+  if(ball.z>NET)drawBall();
+  hideBehindNet();if(AR.virtual)drawNet();
+  if(ball.z<=NET)drawBall();
   // rim: the phone is the paddle
   ctx.strokeStyle=flash>0?'#fff59d':'rgba(25,198,179,.75)';ctx.lineWidth=flash>0?16:8;rr(5,5,W-10,H-10,34);ctx.stroke();
   const coming=S.mode==='rally'&&S.lastHitter==='cpu'&&ball.z>AR.z-0.8,hot=hittable();
@@ -627,7 +702,8 @@ function render(now){
 }
 resize();
 let last=performance.now();
-function frame(now){requestAnimationFrame(frame);const dt=Math.min(0.05,(now-last)/1000);last=now;
+function frame(now){requestAnimationFrame(frame);if(!AR.xr)step(now);}
+function step(now){const dt=Math.min(0.05,(now-last)/1000);last=now;
   lowSm=lerp(lowSm,lowered,1-Math.exp(-dt*12));
   if(S.mode==='menu'){S.t+=dt;ball.x=Math.sin(S.t*.7)*1.5;ball.z=8+Math.sin(S.t*.9)*3;ball.y=1+Math.abs(Math.sin(S.t*2.2))*1.2;cpu.x=Math.sin(S.t*.5)*1.2;}
   else if(S.mode!=='paused'&&S.mode!=='over'&&S.mode!=='align')update(dt,now);
@@ -637,8 +713,12 @@ requestAnimationFrame(frame);
 // ---------- input ----------
 // Phone angle drives the 3D paddle; how fast it turns is the swing.
 addEventListener('deviceorientation',e=>{
-  if(e.beta==null)return;
-  const now=performance.now(),m=devMatrix(e.alpha||0,e.beta,e.gamma||0);ori.raw=m;AR.hist.push({t:now,m});if(AR.hist.length>40)AR.hist.shift();
+  if(e.beta==null||AR.xr)return;
+  const m=devMatrix(e.alpha||0,e.beta,e.gamma||0);AR.hist.push({t:performance.now(),m,p:[0,0,0]});if(AR.hist.length>40)AR.hist.shift();
+  onOrient(m);
+});
+function onOrient(m){
+  const now=performance.now();ori.raw=m;
   if(ori.H==null)ori.H=headingOf(m);
   const H=ori.H,X0=e2g(m.X,H),off=-(ori.tilt!=null?ori.tilt:(HOLD[set.hold]||0))*Math.PI/180;
   // treat your normal holding angle as "straight ahead" so you don't have to lift the phone upright
@@ -662,7 +742,7 @@ addEventListener('deviceorientation',e=>{
    if(!view.needRecenter&&upw>0.6&&turn<4&&hz>0.3){view.tYaw=clamp(Math.atan2(lk[0],lk[2]),-1.3,1.3);view.tPitch=clamp(0.22+Math.asin(clamp(-lk[1],-1,1))*0.75,-0.1,0.8);view.manual=true;}}
   ori.G=G;ori.t=now;
   if(!ori.live){ori.live=true;sensorsLive=true;setHint();}
-});
+}
 addEventListener('devicemotion',e=>{
   const a=e.acceleration,th=SENS[set.sens];
   if(ori.raw&&a&&a.x!=null){ori.motion=true;const m=ori.raw;
@@ -714,7 +794,7 @@ $('pMotion').addEventListener('click',()=>{initAudio();askMotion().then(r=>{setT
   $('pText').textContent=sensorsLive?'Motion controls are on. Resume and swing your phone.':(r.includes('denied')?'Motion access was denied. On iPhone: Settings › Apps › Safari › Advanced › Website Data, remove netlify.app, reload, and tap Allow.':'No motion data yet. Make sure you opened the https:// Netlify link, then try again.');},600);});});
 $('pauseBtn').addEventListener('click',togglePause);
 $('pMain').addEventListener('click',()=>{if(S.mode==='paused')togglePause();else{$('panel').classList.add('hide');newGame();}});
-$('pQuit').addEventListener('click',()=>{$('panel').classList.add('hide');S.mode='menu';AR.on=false;AR.step=0;document.body.classList.remove('ar');if(AR.stream){AR.stream.getTracks().forEach(t=>t.stop());AR.stream=null;}resize();$('menu').classList.remove('hide');$('hud').classList.remove('on');$('hint').textContent='';});
+$('pQuit').addEventListener('click',()=>{$('panel').classList.add('hide');if(AR.xr){AR.xr.end();return;}S.mode='menu';AR.on=false;AR.step=0;document.body.classList.remove('ar');if(AR.stream){AR.stream.getTracks().forEach(t=>t.stop());AR.stream=null;}resize();$('menu').classList.remove('hide');$('hud').classList.remove('on');$('hint').textContent='';});
 function newGame(){S.you=0;S.cpu=0;S.server='player';player.x=AR.x;player.z=AR.z;cpu.x=-1.5;cpu.z=14;ori.tilt=0;
   $('menu').classList.add('hide');$('align').classList.remove('on');AR.step=0;$('hud').classList.add('on');nextPoint();setHint();setTimeout(setHint,1500);}
 // ---------- lining up ----------
@@ -722,21 +802,30 @@ function alignStep(n,err){
   S.mode='align';AR.step=n;$('hud').classList.remove('on');$('msg').classList.remove('on');$('hint').textContent='';$('panel').classList.add('hide');$('align').classList.add('on');
   $('tune').style.display=n===3?'grid':'none';$('aSkip').style.display=n===3?'none':'';$('aRedo').style.display=n===1?'none':'';
   $('aT').textContent=['','1. Left net post','2. Right net post','Does it match?'][n];
-  $('aP').textContent=err||(!ori.live&&n<3?'No motion data yet. If you tapped Don\u2019t Allow, reload and tap Allow. You can still try it with No real net here.':['','Put the target on the ground at the bottom of the left post, hold still, and tap.','Stay on the same spot. Put the target on the bottom of the right post and tap.','The yellow court should sit on the real one. Nudge it if it\u2019s off, then play.'][n]);
+  $('aP').textContent=err||(AR.xr&&!GLX.seen?'Move the phone slowly from side to side so it can find the ground.':!ori.live&&n<3?'No motion data yet. If you tapped Don\u2019t Allow, reload and tap Allow. You can still try it with No real net here.':['','Put the target on the ground at the bottom of the left post, hold still, and tap anywhere.',''+(AR.xr?'':'Stay on the same spot. ')+'Put the target on the bottom of the right post and tap anywhere.','The yellow court should sit on the real one. Nudge it if it\u2019s off, then play.'][n]);
+  document.querySelector('[data-t=b]').textContent=AR.xr?'Closer':'Bigger +';document.querySelector('[data-t=s]').textContent=AR.xr?'Farther':'Smaller −';
   $('aGo').textContent=['','Set left post','Set right post','Play'][n];
 }
 const aimRay=()=>{const m=pastRaw(150);return m&&[-m.Z[0],-m.Z[1],-m.Z[2]];};
+let stepAt=0;
+$('app').addEventListener('click',e=>{if((AR.step===1||AR.step===2)&&!e.target.closest('#align,button')&&performance.now()-stepAt>600)$('aGo').click();});
 $('aGo').addEventListener('click',()=>{
+  stepAt=performance.now();
   if(AR.step===3)return AR.resume?resumeAligned():newGame();
   const d=aimRay();if(!d)return alignStep(AR.step);
+  if(AR.xr){const p=past(150);
+    if(AR.step===1){if(d[2]>-0.03)return alignStep(1,'Aim lower, at the ground where the post stands.');AR.left=p;return alignStep(2);}
+    const q=solveXR(AR.left,p);if(q.err)return alignStep(1,q.err+' Let\u2019s try the left post again.');
+    AR.org=q.org;ori.H=q.H;ori.G=null;AR.anchor=null;AR.anchorOrg=q.org.slice();placeXR();AR.virtual=false;cpu.x=0;cpu.z=14;return alignStep(3);}
   if(AR.step===1){if(d[2]>-0.03)return alignStep(1,'Aim lower, at the ground where the post stands.');AR.left=d;return alignStep(2);}
   const q=solveNet(AR.left,d);if(q.err)return alignStep(1,q.err+' Let\u2019s try the left post again.');
-  AR.x=q.x;AR.z=q.z;AR.h=q.h;ori.H=q.H;ori.G=null;cpu.x=0;cpu.z=14;alignStep(3);
+  AR.virtual=false;AR.x=q.x;AR.z=q.z;AR.h=q.h;ori.H=q.H;ori.G=null;cpu.x=0;cpu.z=14;alignStep(3);
 });
 function resumeAligned(){AR.resume=false;AR.step=0;$('align').classList.remove('on');$('hud').classList.add('on');nextPoint();setHint();}
 $('aRedo').addEventListener('click',()=>alignStep(1));
-$('aSkip').addEventListener('click',()=>{AR.x=0;AR.z=-0.4;AR.h=1.4;const m=pastRaw(150);if(m){ori.H=headingOf(m);ori.G=null;}set.lines='full';document.querySelectorAll('[data-k=lines] button').forEach(b=>b.classList.toggle('on',b.dataset.v==='full'));cpu.x=0;cpu.z=14;alignStep(3);$('aP').textContent='A net is now straight ahead of you, about 23 feet away. Make sure you have room, then play.';});
+$('aSkip').addEventListener('click',()=>{AR.x=0;AR.z=-0.4;AR.h=1.4;const m=pastRaw(150);AR.virtual=true;if(m){ori.H=headingOf(m);ori.G=null;if(AR.xr)turnXR(ori.H);}set.lines='full';document.querySelectorAll('[data-k=lines] button').forEach(b=>b.classList.toggle('on',b.dataset.v==='full'));cpu.x=0;cpu.z=14;alignStep(3);$('aP').textContent='A net is now straight ahead of you, about 23 feet away. Make sure you have room, then play.';});
 $('tune').addEventListener('click',e=>{const t=e.target.dataset.t;if(!t)return;const k=0.4*Math.PI/180;
+  if(AR.xr){if(t==='l')turnXR(ori.H-k);if(t==='r')turnXR(ori.H+k);if(t==='u')shiftXR(0,.03,0);if(t==='d')shiftXR(0,-.03,0);if(t==='b')shiftXR(0,0,-.1);if(t==='s')shiftXR(0,0,.1);placeXR();return;}
   if(t==='l')ori.H-=k;if(t==='r')ori.H+=k;if(t==='u')AR.h-=0.03;if(t==='d')AR.h+=0.03;
   if(t==='b')AR.fov=Math.max(45,AR.fov-1);if(t==='s')AR.fov=Math.min(90,AR.fov+1);
   try{localStorage.setItem('pp_ar_fov',AR.fov)}catch(err){}});
@@ -750,6 +839,8 @@ async function startCamera(){
 }
 $('startBtn').addEventListener('click',()=>{
   initAudio();try{AC&&AC.resume()}catch(e){}
+  if(AR.xrOK){AR.on=true;startXR().then(()=>{AR.resume=false;$('menu').classList.add('hide');resize();alignStep(1);}).catch(()=>{AR.on=false;AR.xrOK=false;
+    $('menu').querySelector('.note').textContent='Full AR tracking didn\u2019t start. Tap Start camera again to use the simpler version.';showMsg('Tap Start camera again',2500);});return;}
   const perm=askMotion();
   try{if(matchMedia('(pointer:coarse)').matches&&document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().then(()=>screen.orientation&&screen.orientation.lock&&screen.orientation.lock('portrait').catch(()=>{})).catch(()=>{});}catch(e){}
   try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(w=>wake=w).catch(()=>{});}catch(e){}
@@ -757,7 +848,7 @@ $('startBtn').addEventListener('click',()=>{
   perm.then(()=>camP).then(err=>{AR.on=true;AR.resume=false;document.body.classList.add('ar');$('menu').classList.add('hide');resize();
     setTimeout(()=>alignStep(1,err||undefined),350);});
 });
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(playing())togglePause();}else if(AR.on)startCamera();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(playing())togglePause();}else if(AR.on&&!AR.xr)startCamera();});
 }
 </script>
 </body>
